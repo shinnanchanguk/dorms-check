@@ -52,6 +52,7 @@ export const GUIDE_ITEMS = [
       { open: 'https://platform.claude.com/settings/billing', label: 'Claude 결제 화면', button: '월 지출 한도(spend limit)를 내가 정한 금액으로 바꾸기', vendor: 'anthropic' },
       { open: 'https://aistudio.google.com/', label: 'Google AI Studio', button: '왼쪽 Dashboard > Usage and Limits 에서 사용량 확인, 프로젝트 지출 한도(spend cap) 정하기', vendor: 'gemini' },
       { say: '앱에는 한 사람이 하루에 부를 수 있는 횟수(예: 20번)를 두고, 같은 질문은 저장해 두었다가 다시 쓰게 AI 에게 부탁해요. 버튼은 누른 뒤 답이 올 때까지 다시 못 누르게 해요.' },
+      { say: '횟수는 화면이 아니라 서버에서 세요. 거의 동시에 온 요청 두 개가 한도를 함께 통과해 두 번 불린 적이 있어서, 세는 것과 부르는 것을 한 묶음으로 처리하게 AI 에게 부탁해요.' },
     ],
     docs: 'https://developers.openai.com/api/docs/guides/spend-limits',
   },
@@ -148,6 +149,7 @@ export const GUIDE_ITEMS = [
     score: c => { const n = (c.findings['cost.poll-no-stop'] || 0) + (c.findings['cost.poll-hidden'] || 0) + (c.findings['cost.poll-fast'] || 0) + (c.findings['cost.cron-frequent'] || 0); return n ? (big(c.scale) ? 70 : 50) : 0; },
     steps: [
       { say: 'AI 에게 "COST.md 의 주기 조회는 탭이 가려지면 멈추고 10초 이상 간격으로, 예약 작업은 하루 몇 번으로 줄이고 할 일이 없으면 바로 끝나게 해줘"라고 부탁해요.' },
+      { say: '예약 작업은 등록했다고 도는 게 아니에요. 한 달에 한 번 배포하는 곳의 실행 기록에서 실제로 성공하는지 봐요. 확인 값이 빠져 다섯 개가 전부 거절당하는데 아무도 몰랐던 적이 있어요.' },
     ],
   },
   {
@@ -177,6 +179,7 @@ export const GUIDE_ITEMS = [
     steps: [
       { open: 'https://supabase.com/dashboard/org/_/billing', label: 'Supabase 결제 화면', button: 'Cost Control 칸에서 Spend Cap 이 켜져 있는지 보기' },
       { open: 'https://supabase.com/dashboard/org/_/usage', label: 'Supabase 사용량', button: '전송량(Egress) · 저장 용량이 무료 한도(5GB · 1GB) 안인지 보기' },
+      { say: '화면이 갑자기 비고 데이터가 다 사라진 것처럼 보이면, 지워진 게 아니라 무료 한도를 넘어 잠깐 막힌 것일 수 있어요(응답 번호 402). 코드를 고치기 전에 위 사용량 화면부터 봐요. 데이터는 그대로이고 다음 결제 주기에 풀려요.' },
     ],
     docs: 'https://supabase.com/docs/guides/platform/cost-control',
   },
@@ -204,6 +207,163 @@ export const GUIDE_ITEMS = [
     steps: [
       { say: 'AI 에게 "public/robots.txt 에 AI 수집 봇(GPTBot · CCBot 등)을 막는 줄을 넣고, 무거운 화면 · 파일 경로도 막아줘"라고 부탁해요. Vercel 을 쓰면 프로젝트의 Firewall 화면에서 봇 차단 설정도 확인해요.' },
     ],
+  },
+  // ── 아래는 운영 기록(도름스 · 쫑알 · 살핌 · 도름슬라이드 · 모란)의 시행착오에서 온 항목(0.7.0) ──
+  {
+    id: 'guide.cache-personal', title: '사람마다 다른 답이 모두에게 보관될 수 있어요',
+    why: '로그인한 사람에 따라 달라지는 답에 보관(s-maxage)이 붙어 있어요. 먼저 온 사람의 답이 남아 다음 사람에게 그대로 나가면 요금 문제가 아니라 개인정보 사고예요. 같은 답 보관을 넣을 때 가장 조심할 자리예요.',
+    score: c => (c.findings['cost.cache-personal'] ? 92 : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'사람마다 다른 답을 모두에게 보관\'에 걸린 경로를 Cache-Control: private, no-store 로 바꾸고, 누구에게나 같은 부분만 다른 경로로 나눠서 보관해줘"라고 부탁해요.' },
+      { say: '고친 뒤 서로 다른 계정 두 개(또는 로그인한 창과 안 한 창)로 같은 주소를 차례로 열어, 남의 내용이 보이지 않는지 확인해요.' },
+    ],
+    docs: 'https://vercel.com/docs/caching/cdn-cache',
+  },
+  {
+    id: 'guide.row-cap', title: '명단 · 댓글이 1,000줄에서 조용히 잘려요',
+    why: 'Supabase 는 기본 설정에서 한 번에 1,000줄까지만 돌려줘요. 오류가 나지 않아서, 전교생 명단이나 통계가 모자란 줄 모르고 쓰게 돼요. 회원 2,304명 가운데 1,000명만 내려받아진 적이 있어요.',
+    score: c => (c.findings['cost.row-cap'] ? (big(c.scale) ? 86 : 58) : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'1,000줄에서 조용히 잘리는 목록\'에 걸린 조회를 1,000줄씩 쪽을 나눠 끝까지 읽게 바꾸고, 첫 쪽에서 받은 전체 개수와 맞지 않으면 오류를 내게 해줘. 정렬에는 id 도 함께 넣어줘"라고 부탁해요.' },
+      { say: '고친 뒤 실제 줄 수(예: 학생 수)와 화면 · 내려받은 파일의 줄 수가 같은지 한 번 세어 봐요.' },
+    ],
+  },
+  {
+    id: 'guide.school-net', title: '학교는 인터넷 주소 하나를 함께 써요',
+    why: '학교 컴퓨터와 와이파이는 바깥에서 보면 주소(IP) 하나예요. 주소 하나당 횟수를 세는 한도는 한 반의 요청을 모두 합쳐 세서, 집에서는 잘 되던 앱이 교실에서만 막혀요. Supabase 가입 · 메일 링크 요청은 주소 하나당 5분에 30번, 익명 로그인은 한 시간에 30번이 기본값이에요.',
+    score: c => (c.findings['cost.shared-ip-api'] ? 84 : c.store === 'supabase' && c.login !== 'none' && ['class', 'grade', 'school'].includes(c.scale) ? 62 : ['class', 'grade', 'school'].includes(c.scale) ? 30 : 0),
+    steps: [
+      { open: 'https://supabase.com/dashboard/project/_/auth/rate-limits', label: 'Supabase 요청 한도', button: '가입 · 로그인(sign-ups and sign-ins)과 익명 로그인(anonymous users) 한도를 한 반 인원의 두세 배로 올리고 Save' },
+      { say: '깃허브처럼 바깥 서비스를 학생 브라우저에서 직접 부르는 코드가 있으면, 서버 함수가 대신 받아 몇 분 보관한 답을 나눠 주게 AI 에게 부탁해요(깃허브는 로그인 없이 주소 하나당 한 시간 60번).' },
+      { say: '수업 전에 학교 컴퓨터에서 앱을 직접 열어 봐요. 학교 인터넷은 일부 바깥 주소를 막아서, 집에서는 되던 내려받기 · 로그인이 교실에서만 안 될 수 있어요.' },
+      { say: '컴퓨터 고유 번호 같은 기기 정보로 사람을 구분하지 않게 해요. 학교 컴퓨터는 한 대를 그대로 복사해 설치하는 일이 많아 수십 대가 같은 번호를 가져요. 무료 횟수를 기기별로 나눴다가 새로 설치한 선생님께 "다 썼어요"가 뜬 적이 있어요.' },
+    ],
+    docs: 'https://supabase.com/docs/guides/auth/rate-limits',
+  },
+  {
+    id: 'guide.cron-open', title: '예약 작업 주소를 아무나 부를 수 있어요',
+    why: '예약 작업도 인터넷 주소라서, 부른 쪽을 확인하지 않으면 누구나 불러 메일 보내기 · 정리 · AI 호출을 몇 번이고 돌릴 수 있어요.',
+    score: c => (c.findings['cost.cron-open'] ? 80 : 0),
+    steps: [
+      { open: 'https://vercel.com/dashboard', label: 'Vercel 대시보드', button: '프로젝트 → Settings → Environment Variables 에서 CRON_SECRET 이름으로 길고 무작위인 값 넣기 → 다시 배포' },
+      { say: 'AI 에게 "COST.md 의 \'아무나 부를 수 있는 예약 작업 주소\'에 걸린 경로 첫 줄에서 Authorization 값이 Bearer CRON_SECRET 과 같은지 확인하고, 다르면 401 로 끝내줘"라고 부탁해요.' },
+      { say: '넣은 뒤 예약 작업 실행 기록에서 성공으로 끝나는지 봐요. 값을 넣지 않고 확인 코드만 넣으면 예약 작업이 전부 거절당해요.' },
+    ],
+    docs: 'https://vercel.com/docs/cron-jobs/manage-cron-jobs',
+  },
+  {
+    id: 'guide.photo-in-db', title: '사진은 표가 아니라 저장소에',
+    why: '사진을 글자로 바꿔 표에 넣으면, 그 표를 읽을 때마다 사진까지 통째로 실려 와요. 목록 한 번에 수십 MB 가 나갈 수 있어요.',
+    score: c => (c.findings['cost.data-url-db'] ? (big(c.scale) ? 82 : 66) : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'사진을 글자로 바꿔 DB 에 저장\'에 걸린 곳을 저장소(Storage)에 올리고 표에는 주소만 적게 바꿔줘. 올리기 전에 브라우저에서 긴 쪽 1,600픽셀 안으로 줄여줘. 이미 들어간 값도 저장소로 옮겨줘"라고 부탁해요.' },
+      { say: '저장소는 기본 비공개로 두고, 학생 얼굴 · 이름표가 찍힌 사진은 본 사람만 받을 수 있는 주소로 보여 줘요.' },
+    ],
+  },
+  {
+    id: 'guide.gate', title: '문지기(미들웨어)는 필요한 길에만',
+    why: '모든 요청이 지나는 문지기 코드가 그림 · 꾸밈 파일까지 지키고 있거나, 그 안에서 시간 한도 없이 바깥 서비스를 기다리고 있어요. 앞의 것은 함수 호출 수를, 뒤의 것은 "한 곳이 느려지면 사이트 전체가 멈추는" 일을 만들어요.',
+    score: c => { const stall = c.findings['cost.gate-no-timeout'] || 0, all = c.findings['cost.gate-all'] || 0; return stall || all ? (stall && huge(c.scale) ? 82 : big(c.scale) ? 76 : 52) : 0; },
+    steps: [
+      { say: 'AI 에게 "COST.md 의 문지기 항목을 고쳐줘. matcher 로 그림 · 꾸밈 파일(_next/static · _next/image · favicon)은 지나가게 하고, 문지기 안의 로그인 확인에는 2.5초 한도를 달아 넘으면 로그인하지 않은 것으로 보고 지나가게 해줘. 로그인 쿠키가 없는 방문자는 인증 서버에 묻지 않게 해줘"라고 부탁해요.' },
+      { say: 'matcher 에서 뺀 경로는 문지기를 거치지 않아요. 그 경로의 서버 함수가 스스로 권한을 확인하는지 AI 에게 함께 봐 달라고 해요.' },
+    ],
+    docs: 'https://nextjs.org/docs/app/api-reference/file-conventions/proxy',
+  },
+  {
+    id: 'guide.deploys', title: '배포는 한 길로, 모아서',
+    why: '배포 한 번에는 값이 있어요(빌드 시간, 그리고 방문자가 받아 둔 파일이 전부 새로 받아져요). 같은 내용을 두 길로 올리거나 작은 수정마다 올리면 그 값이 곱해져요. 도름스는 한 달 794번 배포로 빌드 요금이 1달러대에서 27달러가 됐어요.',
+    score: c => (c.hosts.includes('vercel') ? (c.findings['cost.double-deploy'] ? 74 : 22) : 0),
+    free: ['무료(Hobby)는 하루 배포 100번까지예요. 넘으면 다음 날까지 올릴 수 없으니, 행사 전날 연달아 올리지 않게 모아서 올려요.'],
+    steps: [
+      { say: '깃허브에 올리면 저절로 배포되는 설정을 쓰고 있다면 명령(vercel --prod)으로는 올리지 않아요. 둘 중 하나만 써요.' },
+      { open: 'https://vercel.com/dashboard', label: 'Vercel 대시보드', button: '유료(Pro)라면 프로젝트 → Settings → Build and Deployment → On-Demand Concurrent Builds 를 "Run up to one build per branch"로 바꾸고 Save(연달아 올린 것 가운데 마지막 것만 빌드해요)' },
+      { say: '미리보기가 필요 없는 가지는 vercel.json 의 "git": { "deploymentEnabled": { "가지이름": false } } 로 자동 배포를 꺼요. 같은 빌드 실패가 두 번 나면 손으로 다시 올리지 말고 원인을 고치거나 올리기 전 검사를 만들어요.' },
+    ],
+    docs: 'https://vercel.com/docs/builds/managing-builds',
+  },
+  {
+    id: 'guide.one-by-one', title: '하나씩 따로 묻지 말고 한 번에',
+    why: '목록의 줄마다 서버에 다시 묻는 코드가 있어요. 줄 수만큼 요청이 곱해지고, 여러 명이 열면 DB 가 쉬지 못해요.',
+    score: c => (c.findings['cost.one-by-one'] ? (big(c.scale) ? 70 : 52) : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'하나씩 따로 묻기\'에 걸린 반복문을, 번호를 모아 한 번에 묻는 조회(.in 또는 함께 읽는 select)로 바꿔줘. 서버가 이미 내려 준 값을 화면이 다시 묻는 곳도 찾아줘"라고 부탁해요.' },
+      { say: '고친 뒤 브라우저 개발자 도구 Network 탭을 열고 화면을 새로 열어, 요청 수가 몇 번인지 세어 봐요. 가만히 1분 두었을 때 새 요청이 없는지도 봐요.' },
+    ],
+  },
+  {
+    id: 'guide.ai-ready', title: '수업 전날, AI 열쇠가 살아 있는지 불러 보기',
+    why: '열쇠가 등록돼 있다는 것과 지금 되는 것은 달라요. 연수용으로 준비한 열쇠 55개가 모두 죽어 있었는데 나눠 주는 화면은 멀쩡해서 당일에야 안 적이 있어요. 잔액도 계정 전체 잔액과 그 열쇠에 정해 둔 한도가 따로예요.',
+    score: c => (c.ai === 'teacher' || (!c.ai && c.aiVendors.length) ? (c.event === 'yes' || big(c.scale) ? 66 : 46) : c.ai === 'user' ? 40 : 0),
+    steps: [
+      { say: 'AI 에게 "지금 서버에 넣어 둔 AI 열쇠로 가장 짧은 질문을 한 번 보내 답이 오는지 확인해줘"라고 부탁해요. 수업 · 연수 전날 한 번, 당일 아침에 한 번 해요.' },
+      { open: 'https://platform.openai.com/settings/organization/limits', label: 'OpenAI 한도 화면', button: '이번 달 쓴 금액과 남은 한도 보기', vendor: 'openai' },
+      { open: 'https://platform.claude.com/settings/billing', label: 'Claude 결제 화면', button: '남은 잔액과 월 한도 보기', vendor: 'anthropic' },
+      { open: 'https://aistudio.google.com/', label: 'Google AI Studio', button: '왼쪽 Dashboard > Usage and Limits 에서 오늘 남은 횟수 보기', vendor: 'gemini' },
+      { say: '긴 글을 한 번에 보내면 답이 오기 전에 서버 함수 시간이 끝나 빈 답이 와요. 긴 글은 나눠 보내게 하고, 한도가 찼을 때는 "권한이 없어요"가 아니라 "오늘 쓸 수 있는 횟수를 다 썼어요"처럼 실제 이유를 보여 주게 해요.' },
+    ],
+  },
+  {
+    id: 'guide.db-box', title: '갑자기 느려지면 DB 상자의 메모리부터',
+    why: 'Supabase 무료 DB 는 메모리 0.5GB 짜리 작은 상자예요. 쓰는 사람이 늘어 메모리가 차면 모든 화면이 한꺼번에 느려지는데 코드에는 문제가 없어 보여요. 도름스는 방문이 2주 새 3~5배로 늘면서 같은 조회가 0.05초에서 13초로 느려졌어요.',
+    score: c => (c.store === 'supabase' ? (huge(c.scale) ? 64 : big(c.scale) ? 56 : 24) : 0),
+    free: ['화면을 열 때 부르는 횟수를 줄이고(하나씩 따로 묻기 · 주기 조회) 같은 답을 보관하면, 같은 상자로 더 많은 사람을 받아요.'],
+    paid: '줄인 뒤에도 스왑이 계속 차 있을 때만 상자를 한 단계 올려요(유료 Micro 1GB, Small 2GB).',
+    steps: [
+      { open: 'https://supabase.com/dashboard/project/_/observability/database', label: 'Supabase DB 상태 화면', button: '메모리(Memory)와 스왑(Swap) 그래프 보기. 스왑이 70%를 넘으면 상자가 일에 비해 작은 거예요' },
+      { say: '내 컴퓨터에서 띄운 개발 서버가 실제 서비스의 DB 를 가리키고 있으면, 자동 시험이나 AI 가 화면을 반복해 여는 것만으로 실제 서비스가 느려져요. 도름스는 이 때문에 두 번 멈췄어요. 시험은 따로 만든 DB 로 해요.' },
+      { say: '느려졌을 때는 코드를 고치기 전에 이 순서로 봐요: 조회 하나에 걸리는 시간 → 이 화면의 메모리 · 스왑 → 그 시각에 함께 돌던 것(배포 · 시험 · 예약 작업).' },
+    ],
+    docs: 'https://supabase.com/docs/guides/troubleshooting/exhaust-ram',
+  },
+  {
+    id: 'guide.installer', title: '설치 파일은 가볍게, 큰 자산은 밖에서',
+    why: '데스크톱 앱은 판을 올릴 때마다 모두가 설치 묶음 전체를 다시 받아요. 앱 안에 큰 그림 · 소리 · 3D 자산이 통째로 들어 있어요.',
+    score: c => (c.findings['cost.installer-bulk'] ? 70 : 0),
+    free: ['설치 파일과 큰 자산은 깃허브 Releases 에 올려 직접 받게 하면 전송 요금이 없어요.'],
+    steps: [
+      { say: 'AI 에게 "처음 실행에 꼭 필요한 자산만 설치 파일에 남기고, 나머지는 필요할 때 내려받아 앱 데이터 폴더에 두게 바꿔줘. 받은 파일은 크기와 지문(SHA-256)을 확인하고 써줘"라고 부탁해요.' },
+      { say: '판을 낼 때 설치 파일 크기를 재서, 정해 둔 상한을 넘으면 멈추게 해요. 내려받기는 서버 함수를 거치지 않는 직접 주소로 줘요.' },
+    ],
+  },
+  {
+    id: 'guide.bundle', title: '누를 때만 쓰는 기능은 누를 때 불러오기',
+    why: '엑셀 · PDF · 화면 캡처 같은 무거운 묶음이 첫 화면부터 실려요. 그 단추를 누르지 않는 사람도 매번 받아서, 학교의 느린 와이파이에서 첫 화면이 늦게 떠요.',
+    score: c => (c.findings['cost.heavy-import'] ? (c.scale === 'public' || big(c.scale) ? 58 : 44) : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'첫 화면부터 실리는 무거운 묶음\'에 걸린 import 를 단추를 누를 때 불러오게(await import) 바꿔줘"라고 부탁해요.' },
+      { say: '고친 뒤 빌드하고 dcheck cost tools --run size 로 첫 화면 파일 크기가 줄었는지 봐요.' },
+    ],
+  },
+  {
+    id: 'guide.search', title: '검색이 표 전체를 훑지 않게',
+    why: "'%낱말%' 꼴 검색은 줄을 처음부터 끝까지 읽어요. 글이 늘수록 느려지고, 여러 명이 함께 찾으면 DB 가 밀려요.",
+    score: c => (c.findings['cost.search-scan'] ? (c.scale === 'public' || huge(c.scale) ? 56 : c.scale === 'grade' ? 42 : 20) : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'표 전체를 훑는 검색\'에 걸린 조회에 .limit 과 검색어 길이 상한을 넣어줘. 글이 수천 건을 넘을 것 같으면 Supabase 전문 검색이나 pg_trgm 색인으로 바꿔줘"라고 부탁해요.' },
+      { say: '가장 흔한 낱말(예: "수업")로 찾아 보고 시간이 얼마나 걸리는지 재요.' },
+    ],
+    docs: 'https://supabase.com/docs/guides/database/extensions/index_advisor',
+  },
+  {
+    id: 'guide.idle-screen', title: '가만히 둔 화면이 쉬게',
+    why: '끝없이 도는 애니메이션이 화면을 1초에 60번 다시 계산하게 해요. 서버 요금은 아니지만 학교의 오래된 노트북 · 태블릿에서 화면이 끊기고 배터리가 빨리 닳아요.',
+    score: c => (c.findings['cost.anim-busy'] ? (c.scale === 'public' || big(c.scale) ? 50 : 38) : 0),
+    steps: [
+      { say: 'AI 에게 "COST.md 의 \'쉬는 화면을 깨우는 끝없는 애니메이션\'에 걸린 것을 transform 과 opacity 만 바꾸는 방식으로 고쳐줘. 모양은 그대로 두고, 화면 밖에 있을 때는 멈추게 해줘"라고 부탁해요.' },
+      { say: '고친 뒤 화면을 가만히 두고 브라우저 개발자 도구 Performance 탭으로 10초를 녹화해, 아무것도 안 하는데 계속 일하는 구간이 없는지 봐요.' },
+    ],
+  },
+  {
+    id: 'guide.idle-projects', title: '안 쓰는 프로젝트 · 임시 사본 정리',
+    why: '시험 삼아 만든 사본과 안 쓰는 프로젝트는 켜져 있는 동안 요금이나 한도를 써요. 검토용 DB 사본 하나가 두 달 넘게 한 달 약 10달러씩 나갔고, 일시 정지해 둔 배포의 예약 작업이 그 사본을 하루 4만 번 넘게 부르고 있었어요.',
+    score: c => (c.store === 'supabase' || c.hosts.includes('vercel') || c.hosts.includes('supabase') ? (c.event === 'yes' ? 44 : 34) : 0),
+    steps: [
+      { open: 'https://supabase.com/dashboard/projects', label: 'Supabase 프로젝트 목록', button: '안 쓰는 프로젝트를 골라 Settings > General 맨 아래에서 멈추거나(Pause) 지우기(Delete). 지우기 전에 DB 를 내려받아 둬요' },
+      { open: 'https://vercel.com/dashboard', label: 'Vercel 대시보드', button: '안 쓰는 프로젝트의 Cron Jobs 화면에서 Disable Cron Jobs. 일시 정지만으로는 예약 작업이 멈추지 않았어요' },
+      { say: '임시로 만드는 것(검토용 사본 · 시험용 프로젝트)은 만드는 날에 끄는 날을 달력에 적어 둬요. 유료 팀이라면 멤버 자리 수도 봐요. 한 사람이 계정 두 개로 들어와 있으면 자리 값이 두 번 나가요.' },
+    ],
+    docs: 'https://vercel.com/docs/cron-jobs/manage-cron-jobs',
   },
 ];
 

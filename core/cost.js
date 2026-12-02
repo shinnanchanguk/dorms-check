@@ -25,6 +25,57 @@ const BIG_DOWNLOAD = 2 * 1024 * 1024;
 const SHEET_DB = /sheets\.googleapis\.com|script\.google\.com\/macros|google\.sheets\(|from\s+['"](google-spreadsheet|lowdb[^'"]*|better-sqlite3|sqlite3|node-json-db)['"]|require\(\s*['"](google-spreadsheet|lowdb|better-sqlite3|sqlite3|node-json-db)['"]\s*\)/;
 const MAX_BUILD_FILE = 20 * 1024 * 1024;
 
+// ── 운영 기록에서 온 무늬(0.7.0) ──
+const STYLE = /\.(css|scss|sass|less)$/i;
+const GATE_FILE = /(^|\/)(middleware|proxy)\.(js|ts|mjs)$/;
+const GATE_ROOT = /^(src\/)?(middleware|proxy)\.(js|ts|mjs)$/;
+const GATE_CALL = /\bawait\s+fetch\s*\(|\.auth\.(getUser|getSession|getClaims)\s*\(|\.from\s*\(\s*['"`]|\.rpc\s*\(/;
+const HAS_LIMIT = /AbortSignal|AbortController|Promise\.race|timeout/i;
+const LOOP_HEAD = /\bfor\s*(await\s*)?\(\s*(const|let|var)\s+[\w${}\[\],\s]+\s+(of|in)\b|\.(forEach|map)\(\s*async\b/;
+// 읽기만 본다(쓰기 · 저장소 · 함수 호출을 차례로 하는 반복문은 흔하고 정당하다).
+const LOOP_CALL = /\bfetch\s*\(|\.from\s*\(\s*['"`][\w-]+['"`]\s*\)\s*\.select\s*\(|\bgetDocs?\s*\(|\baxios\.get\s*\(/;
+const LOOP_BATCH = /\b(chunk|batch|page|slice)\w*\b/i;
+const READS_USER = /\bcookies\(\s*\)|\.cookies\b|\bheaders\(\s*\)\s*\)?\s*\.get\(\s*['"](authorization|Authorization|cookie|Cookie)['"]|\.headers\.(get\(\s*['"](authorization|Authorization|cookie|Cookie)['"]|authorization\b|cookie\b)|auth\.(getUser|getSession|getClaims)\s*\(|getServerSession\s*\(|currentUser\s*\(/;
+const HEAVY_LATE = new Set(['xlsx', 'exceljs', 'jspdf', 'html2canvas', 'html2pdf.js', 'pdf-lib', 'docx', 'jszip', 'pptxgenjs', 'tesseract.js', '@ffmpeg/ffmpeg']);
+const HEAVY_CORE = new Set(['three', '@react-three/fiber', 'chart.js', 'echarts', 'plotly.js', 'plotly.js-dist', 'mermaid', 'monaco-editor', '@monaco-editor/react', 'pdfjs-dist']);
+const ENTRY = /^(src\/)?((main|index|App)|app\/layout|pages\/_app|routes\/\+layout)\.(jsx?|tsx?|svelte)$/;
+const SEARCH_SCAN = /\.(ilike|like)\(\s*['"`][\w.]+['"`]\s*,\s*['"`]%|\.or\(\s*['"`][^)]*\.ilike\.%|\bilike\s+'%'\s*\|\||\bilike\s+'%\$\{/i;
+const DATA_URL = /\.toDataURL\s*\(|\breadAsDataURL\s*\(/;
+const DB_WRITE = /\.(insert|upsert)\s*\(|\.from\(\s*['"`][\w-]+['"`]\s*\)\s*\.update\s*\(|\b(setDoc|addDoc|updateDoc)\s*\(/;
+const TO_STORAGE = /\.upload\s*\(|\buploadBytes\w*\s*\(|\buploadString\s*\(/;
+const SHARED_IP_API = /https:\/\/api\.github\.com\//;
+const DEPLOY_CMD = /\b(vercel|netlify)\s+(deploy\s+)?[^"'\n]*--prod\b|amondnet\/vercel-action|netlify\/actions\/cli/;
+const CHEAP_ANIM = new Set(['transform', 'opacity', 'translate', 'rotate', 'scale', 'offset-distance', 'animation-timing-function']);
+const CRON_GUARD = /CRON_SECRET|authorization|x-vercel-cron|\b\w*(auth|secret|verif|guard|require|assert)\w*\s*\(/i;
+const BUNDLED = /^(public|static|resources|src-tauri\/(resources|assets|icons))\//;
+const BIG_INSTALLER = 50 * 1024 * 1024;
+
+const pkgBase = name => (name.startsWith('@') ? name.split('/').slice(0, 2).join('/') : name.split('/')[0]);
+
+// 끝없이 도는 애니메이션 가운데 위치·투명도 밖의 속성을 바꾸는 것. [{ index, name, props }]
+export function busyAnimations(text) {
+  if (!text.includes('@keyframes')) return [];
+  const frames = new Map();
+  const re = /@keyframes\s+([\w-]+)\s*\{/g;
+  let m;
+  while ((m = re.exec(text))) {
+    let depth = 1, k = re.lastIndex;
+    const stop = Math.min(text.length, re.lastIndex + 4000);
+    for (; k < stop && depth > 0; k++) { const c = text[k]; if (c === '{') depth++; else if (c === '}') depth--; }
+    const props = [...text.slice(re.lastIndex, k).matchAll(/(?:^|[;{\s])([a-z][a-z-]*)\s*:/g)].map(x => x[1]).filter(q => !CHEAP_ANIM.has(q));
+    if (props.length) frames.set(m[1], [...new Set(props)].slice(0, 4));
+  }
+  if (!frames.size) return [];
+  const hits = [];
+  for (const d of text.matchAll(/animation(-name)?\s*:\s*([^;{}]{1,300})/g)) {
+    let forever = /\binfinite\b/.test(d[2]);
+    if (!forever && d[1]) { const end = text.indexOf('}', d.index); const start = text.lastIndexOf('{', d.index); forever = /animation-iteration-count\s*:\s*infinite/.test(text.slice(Math.max(0, start), end < 0 ? d.index + 600 : end)); }
+    if (!forever) continue;
+    for (const [name, props] of frames) if (new RegExp(`(^|[\\s,])${name}([\\s,]|$)`).test(d[2])) hits.push({ index: text.slice(0, d.index).split('\n').length - 1, name, props });
+  }
+  return hits;
+}
+
 // 폴더가 저장소 안이고 그 길에 링크가 없는지.
 function assertSafeDir(root, dir) {
   const st = fs.lstatSync(dir);
@@ -71,13 +122,25 @@ export function scanCostFile(file, text) {
     return out;
   }
   if (/\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-    lines.forEach((l, i) => { const m = l.match(/cron:\s*['"]([^'"]+)['"]/); if (!m) return; const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/([1-9]|1[0-4])$/.test(minute)) push('cost.cron-frequent', i, m[1]); });
+    lines.forEach((l, i) => { const m = l.match(/cron:\s*['"]([^'"]+)['"]/); if (m) { const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/([1-9]|1[0-4])$/.test(minute)) push('cost.cron-frequent', i, m[1]); } if (DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
+    return out;
+  }
+  if (file === 'package.json') {
+    lines.forEach((l, i) => { if (/^\s*"[^"]+"\s*:\s*"/.test(l) && DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
+    return out;
+  }
+  if (STYLE.test(file)) {
+    if (!SKIP.test(file)) for (const a of busyAnimations(text)) push('cost.anim-busy', a.index, `${a.name}: ${a.props.join(', ')}`);
     return out;
   }
   if (!CODE.test(file) || SKIP.test(file)) return out;
   const callsServer = CALLS.test(text), stops = STOPS.test(text);
   const usesLink = /from\s+['"]next\/link['"]/.test(text);
   const isRoute = /\/(route|\+server)\.[jt]s$/.test(file) || /(^|\/)api\//.test(file);
+  const isServer = /^\s*['"]use server['"]/m.test(text) || /\.server\.[jt]sx?$/.test(file);
+  const usesSupabase = /supabase/i.test(text);
+  // 브라우저에서 도는 코드로 보이는 파일만(서버 함수 · 설정 · 명령줄 도구는 뺀다).
+  const inBrowser = !isRoute && !isServer && !/\.config\.[cm]?[jt]s$|\.[cm]js$|(^|\/)supabase\/functions\//.test(file) && !/process\.env\.(?!NEXT_PUBLIC_|REACT_APP_|VITE_)|\bDeno\.|from\s+['"]node:|\brequire\(|['"]server-only['"]/.test(text);
   lines.forEach((l, i) => {
     if (/\bsetInterval\s*\(/.test(l) && callsServer && !stops && POLLS.test(lines.slice(i, i + 4).join('\n').replace(/setInterval\s*\(/, '')) && !/set(Now|Tick|Time|Clock|Elapsed|Seconds|Remaining)\s*\(/.test(lines.slice(i, i + 2).join(' '))) push('cost.poll-no-stop', i, l.trim());
     if (/refreshWhenHidden\s*:\s*true|refetchIntervalInBackground\s*:\s*true/.test(l)) push('cost.poll-hidden', i, l.trim());
@@ -90,10 +153,42 @@ export function scanCostFile(file, text) {
       if (!/\.(limit|range|single|maybeSingle|eq|in|match|filter|neq|gt|gte|lt|lte|like|ilike|is|textSearch|or|contains)\s*\(|head\s*:\s*true|count\s*:/.test(near)) push('cost.load-all', i, l.trim());
     }
     if (/getDocs\(\s*collection\(/.test(l)) push('cost.load-all', i, l.trim());
+    if (LOOP_HEAD.test(l) && !LOOP_BATCH.test(l)) {
+      if (/\bawait\b/.test(l) && !/\.storage\b/.test(l) && LOOP_CALL.test(l)) push('cost.one-by-one', i, l.trim());
+      else {
+        const indent = l.match(/^\s*/)[0].length;
+        for (let j = i + 1; j < Math.min(lines.length, i + 14); j++) {
+          const b = lines[j]; if (!b.trim()) continue;
+          if (b.match(/^\s*/)[0].length <= indent) break;
+          if (/\bawait\b/.test(b) && !/\.storage\b/.test(b) && LOOP_CALL.test(`${b} ${(lines[j + 1] || '').trim()}`.replace(/\)\s+\./g, ').'))) { push('cost.one-by-one', j, b.trim()); break; }
+        }
+      }
+    }
+    if (SEARCH_SCAN.test(l)) push('cost.search-scan', i, l.trim());
+    if (usesSupabase) {
+      const cap = l.match(/\.limit\(\s*(\d[\d_]*)\s*\)/) || l.match(/\.range\(\s*0\s*,\s*(\d[\d_]*)\s*\)/);
+      if (cap && Number(cap[1].replace(/_/g, '')) > 1000) push('cost.row-cap', i, l.trim());
+    }
+    if (inBrowser && SHARED_IP_API.test(l) && !/^\s*(\/\/|\*)/.test(l)) push('cost.shared-ip-api', i, l.trim());
+    if (!isRoute && !isServer) {
+      const im = l.match(/^\s*import\s+(?!type\b)[^'"]*?from\s+['"]([^'"./][^'"]*)['"]/) || l.match(/^\s*import\s+['"]([^'"./][^'"]*)['"]/);
+      if (im) { const name = pkgBase(im[1]); if (HEAVY_LATE.has(name) || (HEAVY_CORE.has(name) && ENTRY.test(file))) push('cost.heavy-import', i, name); }
+    }
     if (/\buseEffect\s*\(/.test(l)) { const end = effectEnd(lines, i); if (end && end.noDeps && CALLS.test(lines.slice(i, end.line + 1).join('\n'))) push('cost.effect-loop', i, l.trim()); }
   });
   { const i = lines.findIndex(l => SHEET_DB.test(l)); if (i >= 0) push('cost.sheet-db', i, lines[i].trim()); }
   if (isRoute && !PERSONAL.test(text) && !/s-maxage|max-age=[1-9]|revalidate\s*=\s*[1-9]/.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
+  if (GATE_FILE.test(file)) {
+    if (GATE_ROOT.test(file)) {
+      const wide = lines.findIndex(l => /matcher\s*:\s*\[?\s*['"`]\/(\(\.\*\)|:path\*)['"`]/.test(l));
+      if (!/\bmatcher\b/.test(text)) push('cost.gate-all', Math.max(0, lines.findIndex(l => /\bexport\b/.test(l))), 'matcher 없음');
+      else if (wide >= 0) push('cost.gate-all', wide, lines[wide].trim());
+    }
+    if (!HAS_LIMIT.test(text)) { const i = lines.findIndex(l => GATE_CALL.test(l)); if (i >= 0) push('cost.gate-no-timeout', i, lines[i].trim()); }
+  }
+  if (isRoute && READS_USER.test(text) && !/\bprivate\b/.test(text)) { const i = lines.findIndex(l => /s-maxage\s*=\s*[1-9$]/.test(l)); if (i >= 0) push('cost.cache-personal', i, lines[i].trim()); }
+  if (DATA_URL.test(text) && !TO_STORAGE.test(text) && !/qrcode/i.test(text)) { const i = lines.findIndex(l => DB_WRITE.test(l)); if (i >= 0) push('cost.data-url-db', i, lines[i].trim()); }
+  for (const a of busyAnimations(text)) push('cost.anim-busy', a.index, `${a.name}: ${a.props.join(', ')}`);
   if (usesLink) {
     for (const m of text.matchAll(/<Link\b([^>]*)>/g)) {
       if (/\bprefetch\b/.test(m[1]) || /\{\s*\.\.\./.test(m[1])) continue;
@@ -116,8 +211,15 @@ export function scanCost(root) {
   if (!files.length) files = walk(root, { maxFiles: 60000 });
   let codeFiles = 0;
   const codePaths = [];
+  const rels = new Set(files.map(rel));
+  const rootPkg = readJsonSafe(path.join(root, 'package.json')) || {};
+  const rootDeps = { ...(rootPkg.dependencies || {}), ...(rootPkg.devDependencies || {}) };
+  const desktop = rels.has('src-tauri/tauri.conf.json') || Boolean(rootDeps.electron || rootDeps['electron-builder'] || rootDeps['@tauri-apps/cli']);
+  let bundled = 0, gitDeployOff = false;
+  const cronPaths = [];
   for (const f of files) {
     const r = rel(f);
+    if (desktop && BUNDLED.test(r)) { try { assertSafeSource(root, root, f); bundled += fs.statSync(f).size; } catch { /* 건너뜀 */ } }
     // 중간 폴더까지 링크가 아니고 저장소 안인 파일만 읽는다(받아 온 저장소가 src 를 바깥으로 이어 둘 수 있다).
     try { assertSafeSource(root, root, f); } catch { continue; }
     if (DOWNLOAD.test(r) && !/(^|\/)(node_modules|\.next[^/]*|dist|build|out|\.git|\.dorms-check|coverage)\//.test(r)) {
@@ -128,13 +230,27 @@ export function scanCost(root) {
       try { const size = fs.statSync(f).size; if (size > BIG_IMAGE) found.push({ id: 'cost.big-image', file: r, line: 0, note: `${Math.round(size / 1024)}KB` }); } catch { /* 건너뜀 */ }
       continue;
     }
-    if (!(path.basename(r) === 'vercel.json' || /\.github\/workflows\//.test(r) || (CODE.test(r) && !SKIP.test(r)))) continue;
+    const extra = r === 'package.json' || (STYLE.test(r) && !SKIP.test(r));
+    if (!(extra || path.basename(r) === 'vercel.json' || /\.github\/workflows\//.test(r) || (CODE.test(r) && !SKIP.test(r)))) continue;
     const text = read(f); if (text == null) continue;
-    codeFiles++;
-    if (codePaths.length < 4000) codePaths.push(r);
+    if (r === 'vercel.json' && /"deploymentEnabled"\s*:\s*false/.test(text)) gitDeployOff = true;
+    if (r === 'vercel.json') { try { for (const c of JSON.parse(text).crons || []) if (typeof c?.path === 'string' && /^\/[\w\-./\[\]]{1,200}/.test(c.path)) cronPaths.push(c.path.split('?')[0].replace(/\/+$/, '')); } catch { /* 건너뜀 */ } }
+    if (!extra) { codeFiles++; if (codePaths.length < 4000) codePaths.push(r); }
     found.push(...scanCostFile(r, text));
   }
-  return { found, codeFiles, codePaths };
+  // 예약 작업 경로 파일에 부른 쪽을 확인하는 흔적이 없는지(없으면 아무나 부를 수 있다).
+  for (const p of [...new Set(cronPaths)].slice(0, 50)) {
+    const stem = p.slice(1);
+    const cands = ['', 'src/'].flatMap(pre => ['ts', 'js', 'mjs', 'tsx'].flatMap(e => [`${pre}app/${stem}/route.${e}`, `${pre}pages/${stem}.${e}`, `${stem}.${e}`]));
+    const hit = cands.find(c => rels.has(c)); if (!hit) continue;
+    const full = path.join(root, hit);
+    try { assertSafeSource(root, root, full); } catch { continue; }
+    const text = read(full); if (text == null || /cost-ok/.test(text)) continue;
+    if (!CRON_GUARD.test(text)) found.push({ id: 'cost.cron-open', file: hit, line: Math.max(0, text.split('\n').findIndex(l => /export\s+(default|async|function|const)/.test(l))) + 1, note: p });
+  }
+  if (desktop && bundled > BIG_INSTALLER) found.push({ id: 'cost.installer-bulk', file: 'public · resources', line: 0, note: `${Math.round(bundled / 1048576)}MB` });
+  // 깃 연동 자동 배포를 꺼 둔 저장소는 명령줄 배포가 유일한 길이라 겹치지 않는다.
+  return { found: gitDeployOff ? found.filter(h => h.id !== 'cost.double-deploy') : found, codeFiles, codePaths };
 }
 
 // 배포하는 곳 짐작(설정 파일·패키지 기준).

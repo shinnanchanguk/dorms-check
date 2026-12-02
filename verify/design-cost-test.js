@@ -276,5 +276,108 @@ console.log('\n[메뉴 서버] 버튼 → 세션 전달');
   ok('명령: 목록 밖 기능 이름은 요청 글로 바꾸지 않음', JSON.parse(run(root, 'menu', 'wait', '--timeout', '1', '--json')).picked === null);
 }
 
+// ── lessons(dorms-e8): 운영 기록의 시행착오에서 온 무늬 · 길잡이 항목(0.7.0) ──
+console.log('\n[시행착오 무늬] 걸리는 예 · 안 걸리는 예');
+{
+  const k = (f, t) => scanCostFile(f, t).map(h => h.id);
+  // 하나씩 따로 묻기
+  ok('반복문 안에서 줄마다 조회', k('src/a.ts', "for (const p of posts) {\n  const { data } = await supabase.from('comments').select('*').eq('post_id', p.id)\n}").includes('cost.one-by-one'));
+  ok('map(async) 한 줄 조회', k('src/a.ts', "await Promise.all(ids.map(async id => await fetch('/api/item/' + id)))").includes('cost.one-by-one'));
+  ok('한 번에 묶은 조회는 통과', !k('src/a.ts', "const { data } = await supabase.from('comments').select('*').in('post_id', ids).limit(200)").includes('cost.one-by-one'));
+  ok('반복문 안 쓰기 · 저장소 올리기는 통과', !k('src/a.ts', "for (const f of files) {\n  await supabase.storage.from('pics').upload(f.name, f)\n  await supabase.from('pics').insert({ name: f.name })\n}").includes('cost.one-by-one'));
+  ok('묶음(chunk) 단위 반복은 통과', !k('src/a.ts', "for (const chunk of chunks) {\n  const { data } = await supabase.from('a').select('id').in('id', chunk)\n}").includes('cost.one-by-one'));
+  // 1,000줄 잘림
+  ok('limit 5000 은 잘림 경고', k('src/a.ts', "const { data } = await supabase.from('students').select('id').limit(5000)").includes('cost.row-cap'));
+  ok('range(0, 9999) 도 경고', k('src/a.ts', "await supabase.from('logs').select('id').range(0, 9999)").includes('cost.row-cap'));
+  ok('limit 1000 이하는 통과', !k('src/a.ts', "await supabase.from('students').select('id').limit(1000)").includes('cost.row-cap'));
+  ok('Supabase 가 아닌 limit 은 통과', !k('src/a.ts', "const rows = db.select().from(users).limit(5000)").includes('cost.row-cap'));
+  // 문지기
+  ok('matcher 없는 문지기', k('middleware.ts', "export function middleware(req) { return NextResponse.next() }").includes('cost.gate-all'));
+  ok('전체 경로 matcher', k('src/proxy.ts', "export function proxy(req) {}\nexport const config = { matcher: '/:path*' }").includes('cost.gate-all'));
+  ok('정적 파일을 비킨 matcher 는 통과', !k('middleware.ts', "export function middleware(req) {}\nexport const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] }").includes('cost.gate-all'));
+  ok('문지기가 아닌 같은 이름 파일은 matcher 를 묻지 않음', !k('utils/supabase/middleware.ts', "export async function updateSession(request) { return NextResponse.next() }").includes('cost.gate-all'));
+  ok('문지기 안 시간 한도 없는 로그인 확인', k('utils/supabase/middleware.ts', "export async function updateSession(request) {\n  const { data } = await supabase.auth.getUser()\n}").includes('cost.gate-no-timeout'));
+  ok('시간 한도가 있으면 통과', !k('middleware.ts', "export const config = { matcher: ['/app/:path*'] }\nexport async function middleware(req) {\n  const res = await fetch(url, { signal: AbortSignal.timeout(2500) })\n}").includes('cost.gate-no-timeout'));
+  // 사람마다 다른 답 보관
+  ok('쿠키를 읽는 경로에 s-maxage', k('app/api/me/route.ts', "import { cookies } from 'next/headers'\nexport async function GET() {\n  const c = cookies()\n  return Response.json(me, { headers: { 'Cache-Control': 'public, s-maxage=60' } })\n}").includes('cost.cache-personal'));
+  ok('누구에게나 같은 답의 보관은 통과', !k('app/api/booths/route.ts', "export async function GET() {\n  return Response.json(list, { headers: { 'Cache-Control': 'public, s-maxage=60' } })\n}").includes('cost.cache-personal'));
+  ok('new Headers() 는 로그인 정보 읽기가 아님', !k('api/latest.js', "const headers = new Headers()\nheaders.set('cache-control', 'public, s-maxage=120')").includes('cost.cache-personal'));
+  ok('private 이면 통과', !k('app/api/me/route.ts', "const c = cookies()\nreturn Response.json(me, { headers: { 'Cache-Control': 'private, s-maxage=60' } })").includes('cost.cache-personal'));
+  // 사진을 글자로 DB 에
+  ok('toDataURL 을 표에 저장', k('src/Draw.tsx', "const png = canvas.toDataURL('image/png')\nawait supabase.from('drawings').insert({ image: png })").includes('cost.data-url-db'));
+  ok('저장소에 올리면 통과', !k('src/Draw.tsx', "const png = canvas.toDataURL('image/png')\nawait supabase.storage.from('drawings').upload(name, blob)\nawait supabase.from('drawings').insert({ path: name })").includes('cost.data-url-db'));
+  ok('표에 쓰지 않는 미리보기는 통과', !k('src/Preview.tsx', "reader.readAsDataURL(file)\nmesh.skeleton.update()").includes('cost.data-url-db'));
+  // 검색
+  ok("앞에 % 가 붙는 ilike", k('src/a.ts', "q = q.ilike('name', `%${word}%`)").includes('cost.search-scan'));
+  ok('or 안의 ilike', k('src/a.ts', "q.or(`name.ilike.%${w}%,number.ilike.%${w}%`)").includes('cost.search-scan'));
+  ok('앞에서부터 맞추는 검색은 통과', !k('src/a.ts', "q = q.ilike('name', `${word}%`)").includes('cost.search-scan'));
+  // 학교 공유 주소
+  ok('브라우저 코드의 깃허브 API', k('src/lib/releases.ts', "const r = await fetch('https://api.github.com/repos/o/r/releases/latest')").includes('cost.shared-ip-api'));
+  ok('서버 경로의 깃허브 API 는 통과', !k('app/api/latest/route.ts', "const r = await fetch('https://api.github.com/repos/o/r/releases/latest')").includes('cost.shared-ip-api'));
+  ok('서버 전용 값(process.env)을 쓰는 파일은 통과', !k('src/lib/gh.ts', "const t = process.env.GITHUB_TOKEN\nconst r = await fetch('https://api.github.com/repos/o/r')").includes('cost.shared-ip-api'));
+  // 무거운 묶음
+  ok('엑셀 묶음을 맨 위에서 import', k('src/Export.tsx', "import * as XLSX from 'xlsx'").includes('cost.heavy-import'));
+  ok('누를 때 불러오면 통과', !k('src/Export.tsx', "async function save() { const XLSX = await import('xlsx') }").includes('cost.heavy-import'));
+  ok('3D 묶음은 진입 파일에서만 짚음', k('src/main.tsx', "import * as THREE from 'three'").includes('cost.heavy-import') && !k('src/scene/Stage.tsx', "import * as THREE from 'three'").includes('cost.heavy-import'));
+  ok('서버 경로의 엑셀 묶음은 통과', !k('app/api/export/route.ts', "import ExcelJS from 'exceljs'").includes('cost.heavy-import'));
+  ok('타입만 가져오면 통과', !k('src/a.ts', "import type { WorkBook } from 'xlsx'").includes('cost.heavy-import'));
+  // 끝없는 애니메이션
+  const css = '@keyframes glow { 0% { box-shadow: 0 0 2px red } 100% { box-shadow: 0 0 9px red } }\n.a { animation: glow 2s ease infinite }\n@keyframes spin { to { transform: rotate(360deg) } }\n.b { animation: spin 1s linear infinite }\n@keyframes once { to { width: 10px } }\n.c { animation: once 1s }';
+  const an = scanCostFile('src/app.css', css).filter(h => h.id === 'cost.anim-busy');
+  ok('그림자를 바꾸는 끝없는 애니메이션만 짚음', an.length === 1 && an[0].note.includes('glow'));
+  ok('iteration-count 로 따로 적은 infinite', scanCostFile('src/b.css', '@keyframes drift { to { background-position: 100% 0 } }\n.x { animation-name: drift; animation-duration: 3s; animation-iteration-count: infinite; }').some(h => h.id === 'cost.anim-busy'));
+  ok('화면 파일 안의 style 도 봄', k('src/Card.vue', '<style>\n@keyframes pulse { 50% { filter: blur(2px) } }\n.p { animation: pulse 1s infinite }\n</style>').includes('cost.anim-busy'));
+  // 두 길 배포 · 일부러 둔 자리
+  ok('package.json 의 vercel --prod', k('package.json', '{\n  "scripts": {\n    "deploy": "git push && vercel --prod"\n  }\n}').includes('cost.double-deploy'));
+  ok('워크플로의 명령 배포', k('.github/workflows/deploy.yml', "    - run: npx vercel deploy --prod --token=${{ secrets.T }}").includes('cost.double-deploy'));
+  ok('배포 명령이 없으면 통과', !k('package.json', '{\n  "scripts": {\n    "build": "next build"\n  }\n}').includes('cost.double-deploy'));
+  ok('cost-ok 주석이 있으면 뺌', !k('src/a.ts', "// cost-ok: 관리자 화면, 글 30개 고정\nq = q.ilike('name', `%${word}%`)").includes('cost.search-scan'));
+}
+
+console.log('\n[시행착오 무늬] 저장소 전체로 보는 것');
+{
+  const cron = project({
+    'vercel.json': JSON.stringify({ crons: [{ path: '/api/cron/open', schedule: '0 3 * * *' }, { path: '/api/cron/safe', schedule: '0 4 * * *' }] }),
+    'app/api/cron/open/route.ts': "export async function GET() { await cleanup(); return Response.json({ ok: true }) }",
+    'app/api/cron/safe/route.ts': "export async function GET(req) { if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return new Response('no', { status: 401 }); return Response.json({ ok: true }) }",
+  });
+  const hits = scanCost(cron).found.filter(h => h.id === 'cost.cron-open');
+  ok('부른 쪽을 확인하지 않는 예약 작업만 짚음', hits.length === 1 && hits[0].file === 'app/api/cron/open/route.ts');
+  const two = project({ 'package.json': '{\n  "scripts": {\n    "ship": "vercel --prod"\n  }\n}', 'src/a.ts': 'x' });
+  ok('명령 배포를 짚음', scanCost(two).found.some(h => h.id === 'cost.double-deploy'));
+  const one = project({ 'package.json': '{\n  "scripts": {\n    "ship": "vercel --prod"\n  }\n}', 'vercel.json': '{ "git": { "deploymentEnabled": false } }', 'src/a.ts': 'x' });
+  ok('깃 자동 배포를 꺼 둔 저장소는 짚지 않음', !scanCost(one).found.some(h => h.id === 'cost.double-deploy'));
+  const app = project({ 'package.json': '{ "devDependencies": { "@tauri-apps/cli": "2.0.0" } }', 'src-tauri/tauri.conf.json': '{}', 'public/pack/a.bin': Buffer.alloc(30 * 1024 * 1024), 'public/pack/b.bin': Buffer.alloc(25 * 1024 * 1024), 'src/styles.css': '.a{color:red}' });
+  const sc = scanCost(app);
+  ok('데스크톱 앱의 큰 묶음 자산', sc.found.some(h => h.id === 'cost.installer-bulk' && /55MB/.test(h.note)));
+  ok('꾸밈 파일 · package.json 은 코드 파일 목록에 넣지 않음', !sc.codePaths.includes('src/styles.css') && !sc.codePaths.includes('package.json'));
+  const web = project({ 'package.json': '{}', 'public/pack/a.bin': Buffer.alloc(60 * 1024 * 1024) });
+  ok('웹앱은 설치 파일 항목을 짚지 않음', !scanCost(web).found.some(h => h.id === 'cost.installer-bulk'));
+}
+
+console.log('\n[시행착오 길잡이] 항목');
+{
+  const { GUIDE_ITEMS: GI, GUIDE_OPEN_URLS: GO } = await import('../catalog/cost-guide.js');
+  const { rankGuide: rank } = await import('../core/cost-guide.js');
+  const ids = GI.map(i => i.id), pat = new Set(COST_PATTERNS.map(p => p.id));
+  ok('길잡이 · 무늬 id 가 겹치지 않음', new Set(ids).size === ids.length && pat.size === COST_PATTERNS.length);
+  ok('모든 무늬에 이유 · 사례 · 고치는 법', COST_PATTERNS.every(p => p.title && p.why && p.case && p.how));
+  ok('길잡이가 읽는 무늬 id 는 모두 카탈로그에 있음', GI.every(i => [...String(i.score).matchAll(/findings\['(cost\.[\w-]+)'\]/g)].every(m => pat.has(m[1]))));
+  ok('새 무늬는 모두 길잡이 항목으로 이어짐', ['cost.one-by-one', 'cost.row-cap', 'cost.gate-all', 'cost.gate-no-timeout', 'cost.cache-personal', 'cost.cron-open', 'cost.double-deploy', 'cost.data-url-db', 'cost.search-scan', 'cost.shared-ip-api', 'cost.heavy-import', 'cost.anim-busy', 'cost.installer-bulk'].every(id => GI.some(i => String(i.score).includes(`'${id}'`))));
+  ok('여는 주소는 모두 https', [...GO].every(u => /^https:\/\//.test(u)));
+  ok('사용자 문구에 긴 줄표 없음', !/—/.test(JSON.stringify([GI.map(i => [i.title, i.why, i.steps, i.free, i.paid]), COST_PATTERNS])));
+  ok('문구에 저장소 경로 · 메일 주소 · 열쇠 모양이 없음', !/src\/|\.tsx?\b|@[\w-]+\.(com|me|kr)|sk-[a-z]|eyJ[A-Za-z0-9]/.test(JSON.stringify([GI.map(i => [i.title, i.why, i.steps.map(s => s.say || s.button), i.free, i.paid]), COST_PATTERNS.map(p => [p.why, p.case])])));
+  const base = { scale: 'class', ai: 'no', aiVendors: [], login: 'none', emailSignup: false, store: '', hosts: [], realtime: false, uploads: false, event: 'no', findings: {}, publicSecretAi: false };
+  ok('흔적이 없으면 새 항목이 끼어들지 않음', !rank(base).some(r => ['guide.cache-personal', 'guide.row-cap', 'guide.cron-open', 'guide.gate', 'guide.installer'].includes(r.id)));
+  const leak = rank({ ...base, findings: { 'cost.cache-personal': 1, 'cost.heavy-import': 3 } });
+  ok('남의 답이 보관될 수 있는 자리가 맨 먼저', leak[0].id === 'guide.cache-personal' && leak[0].level === '먼저');
+  const cls = rank({ ...base, store: 'supabase', login: 'email', hosts: ['supabase'] });
+  ok('한 반이 Supabase 로 가입하면 학교 주소 한도를 알림', cls.some(r => r.id === 'guide.school-net' && r.score >= 50));
+  ok('로그인이 없으면 학교 주소 한도를 앞세우지 않음', !rank({ ...base, store: 'supabase' }).some(r => r.id === 'guide.school-net' && r.score >= 50));
+  const school = rank({ ...base, scale: 'school', store: 'supabase', hosts: ['vercel', 'supabase'], findings: { 'cost.gate-no-timeout': 1, 'cost.row-cap': 2 } });
+  ok('전교생 규모에서는 잘림 · 문지기가 먼저', school.filter(r => r.level === '먼저').some(r => r.id === 'guide.row-cap') && school.filter(r => r.level === '먼저').some(r => r.id === 'guide.gate'));
+  ok('AI 를 내 열쇠로 쓰면 전날 확인 항목', rank({ ...base, ai: 'teacher', aiVendors: ['openai'], event: 'yes' }).some(r => r.id === 'guide.ai-ready' && r.steps.every(s => !s.vendor || s.vendor === 'openai')));
+}
+
 console.log(`\n결과: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);
