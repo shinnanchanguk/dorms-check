@@ -34,6 +34,7 @@ export async function checkExposure(mainRes, url, request) {
   }
   // Every same-origin script the page loads (bounded), not only the first few: a key often sits in a later chunk.
   const bundle = await collectBundle(url, request, { sameOriginOnly: true, mainRes });
+  incomplete ||= bundle.incomplete;
   for (const script of bundle.scripts) {
     const exposure = script.checked ? classifySensitiveExposure(script.body, { path: script.url.pathname }) : { confirmed: false };
     incomplete ||= !script.checked || script.truncated === true;

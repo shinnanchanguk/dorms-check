@@ -83,7 +83,8 @@ export async function firebaseProbe(rawUrl, opts = {}) {
   const url = normalizeUrl(rawUrl);
   const req = createScanRequest(opts);
 
-  const joined = (await collectBundle(url, req)).texts.join('\n');
+  const bundle = await collectBundle(url, req);
+  const joined = bundle.texts.join('\n');
   const dbUrls = [...new Set((joined.match(FIREBASE_DB_RE) || []).map((u) => u.replace(/\/$/, '')))].slice(0, 4);
   const usesFirestore = /firestore/i.test(joined);
   const projectIds = usesFirestore ? [...new Set([...joined.matchAll(PROJECT_ID_RE)].map(m => m[1]))].slice(0, 2) : [];
@@ -125,7 +126,7 @@ export async function firebaseProbe(rawUrl, opts = {}) {
   } else if (emptyOpen.length || firestoreEmpty.length) {
     status = 'info';
     observed = '로그인 없는 읽기가 허용돼 있으나 읽힌 자료는 없습니다. 규칙을 확인해 두세요.';
-  } else if (unverified.length || firestoreUnverified || (!locked.length && !firestoreLocked) || (guessedOnly && !locked.length)) {
+  } else if (bundle.incomplete || unverified.length || firestoreUnverified || (!locked.length && !firestoreLocked) || (guessedOnly && !locked.length)) {
     status = 'unknown';
     observed = 'Firebase 응답을 충분히 확인하지 못해 내부 접근 권한을 판단할 수 없습니다.';
   } else {

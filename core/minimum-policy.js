@@ -135,9 +135,10 @@ export function classifySensitiveExposure(body, { path = '' } = {}) {
     const guardianContact = fields.some(([key, v]) => /^(?:parent_phone|guardian_phone|보호자연락처|보호자전화번호)$/i.test(key)
       && /^\+?[\d\s()-]+$/.test(v) && /^\d{10,15}$/.test(v.replace(/\D/g, ''))
       && !/^(?:01012345678|0100{8}|0+|1+)$/.test(v.replace(/\D/g, '')));
-    // A resident number is counted only in its written form (with the hyphen) or under a field named for it.
-    const residentNumber = fields.some(([key, v]) => (/^\d{6}-\d{7}$/.test(v.trim()) || (/주민|resident|rrn|jumin/i.test(key) && /^\d{13}$/.test(v.trim())))
-      && validResidentNumber(v));
+    // A resident number counts only under a field named for it. The shape alone (date-seven digits) is shared by
+    // order, booking and receipt numbers, and one in ten of those passes the check digit by chance.
+    const residentNumber = fields.some(([key, v]) => /주민|resident|rrn|jumin/i.test(key) && !/법인|사업자|corp|biz/i.test(key)
+      && /^\d{6}-?\d{7}$/.test(v.trim()) && !/-?[1-8]234567$/.test(v.trim()) && validResidentNumber(v));
     if (!demonstration && residentNumber) return { confirmed: true, kind: 'private-resident-number' };
     const privateDetail = fields.some(([key, v]) => (/^(?:birth_date|birthdate|생년월일)$/i.test(key) && /^(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(v))
       || (/^(?:medical_history|medical_condition|health_condition|병력|질환)$/i.test(key) && v.length >= 3 && !/^(?:none|없음|해당없음|example|sample|test)$/i.test(v.trim())));
@@ -155,7 +156,7 @@ export function normalizeSecurityItems(items = []) {
     const evidence = item.evidence && typeof item.evidence === 'object' ? item.evidence : {};
     let status = item.status;
     if (UNKNOWN_STATUSES.has(status) || evidence.probeError || evidence.incomplete) status = 'unknown';
-    if (status === 'na' && /^code\.(?:rls|firebase|endpoint)/.test(item.id) && evidence.notApplicable !== true) status = 'unknown';
+    if (status === 'na' && /^code\.(?:rls|firebase|endpoint|google-key)/.test(item.id) && evidence.notApplicable !== true) status = 'unknown';
     const confirmedExposure = EXPOSURE_IDS.has(item.id) && evidence.confirmedSensitiveExposure === true;
     const invalidTls = item.id === 'sec.transport.ssl-valid' && evidence.tlsInvalid === true;
     const unsafeTransport = item.id === 'meta.public-surface' && evidence.unsafeTransport === true;

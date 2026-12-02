@@ -11,13 +11,12 @@ export function scriptUrls(body, base, { sameOriginOnly = false, limit = MAX_BUN
   const found = [];
   const seen = new Set();
   const push = (raw) => {
-    if (found.length >= limit) return;
     let u;
     try { u = new URL(raw, base); } catch { return; }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
     if (sameOriginOnly && u.origin !== base.origin) return;
     u.hash = '';
-    if (seen.has(u.href)) return;
+    if (seen.has(u.href) || found.length >= 400) return;
     seen.add(u.href);
     found.push(u);
   };
@@ -29,7 +28,11 @@ export function scriptUrls(body, base, { sameOriginOnly = false, limit = MAX_BUN
     const href = /\bhref=["']([^"']{1,2000})["']/i.exec(tag);
     if (href) push(href[1]);
   }
-  return found;
+  // The app's own scripts first: when the cap cuts the list, third-party libraries are what gets left out.
+  const ordered = [...found.filter(u => u.origin === base.origin), ...found.filter(u => u.origin !== base.origin)];
+  const kept = ordered.slice(0, limit);
+  kept.skipped = ordered.length - kept.length;
+  return kept;
 }
 
 // Returns the texts a visitor receives. `incomplete` is true when any listed script could not be read,
@@ -42,7 +45,8 @@ export async function collectBundle(url, req, { sameOriginOnly = false, limit = 
   const urls = scriptUrls(body, base, { sameOriginOnly, limit });
   const scripts = [];
   let total = body.length;
-  let incomplete = false;
+  // Scripts left out by the cap were not read: callers must not report a pass over them.
+  let incomplete = urls.skipped > 0;
   for (let i = 0; i < urls.length; i += 4) {
     const batch = await Promise.all(urls.slice(i, i + 4).map(async (u) => {
       if (total >= MAX_TOTAL_BYTES) return { url: u, status: 0, body: '', checked: false };

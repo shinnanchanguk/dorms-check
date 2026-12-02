@@ -228,19 +228,24 @@ check('resident numbers need a valid date, check digit and written form or a nam
   const wrong = valid.slice(0, -1) + ((Number(valid.slice(-1)) + 1) % 10);
   assert.equal(validResidentNumber(wrong), false);
   assert.equal(validResidentNumber('901314-1385261'), false);
-  assert.deepEqual(classifySensitiveExposure(JSON.stringify([{ memo: valid }]), { path: 'records' }), { confirmed: true, kind: 'private-resident-number' });
+  assert.deepEqual(classifySensitiveExposure(JSON.stringify([{ '주민등록번호': valid }]), { path: 'records' }), { confirmed: true, kind: 'private-resident-number' });
+  for (const key of ['memo', 'order_no', '접수번호', '법인등록번호', 'corp_resident_no']) assert.equal(classifySensitiveExposure(JSON.stringify([{ [key]: valid }]), { path: 'orders' }).confirmed, false, key);
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ '주민등록번호': '010101-3234567' }]), { path: 'records' }).confirmed, false);
   assert.equal(classifySensitiveExposure(JSON.stringify([{ jumin: valid.replace('-', '') }]), { path: 'records' }).confirmed, true);
-  assert.equal(classifySensitiveExposure(JSON.stringify([{ memo: wrong }]), { path: 'records' }).confirmed, false);
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ jumin: wrong }]), { path: 'records' }).confirmed, false);
   assert.equal(classifySensitiveExposure(JSON.stringify([{ created_at_ms: valid.replace('-', '') }]), { path: 'records' }).confirmed, false);
-  assert.equal(classifySensitiveExposure(JSON.stringify([{ memo: valid }]), { path: 'sample/records' }).confirmed, false);
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ jumin: valid }]), { path: 'sample/records' }).confirmed, false);
   assert.equal(classifySensitiveExposure(`<html>예: ${valid}</html>`).confirmed, false);
 });
 check('script discovery covers module preloads, removes duplicates and honours the cap', () => {
   const html = '<script src="/a.js"></script><script type="module" src="/a.js#x"></script><link rel="modulepreload" href="/b.js"><link rel="preload" as="style" href="/c.css"><link rel="preload" as="script" href="/d.js"><script src="https://cdn.example/e.js"></script>';
   const base = new URL(app);
   assert.deepEqual(scriptUrls(html, base, { sameOriginOnly: true }).map(u => u.pathname), ['/a.js', '/b.js', '/d.js']);
-  assert.equal(scriptUrls(html, base).length, 4);
-  assert.equal(scriptUrls(Array.from({ length: 50 }, (_, i) => `<script src="/c${i}.js"></script>`).join(''), base).length, 20);
+  assert.deepEqual(scriptUrls(html, base).map(u => u.pathname), ['/a.js', '/b.js', '/d.js', '/e.js']);
+  const many = scriptUrls('<script src="https://cdn.example/lib.js"></script>' + Array.from({ length: 50 }, (_, i) => `<script src="/c${i}.js"></script>`).join(''), base);
+  assert.equal(many.length, 20);
+  assert.equal(many.skipped, 31);
+  assert.ok(many.every(u => u.origin === base.origin));
 });
 {
   const chunks = Array.from({ length: 12 }, (_, i) => `<script src="/chunk${i}.js"></script>`).join('');
@@ -254,6 +259,16 @@ check('script discovery covers module preloads, removes duplicates and honours t
   const counted = fixture({ body: `<html>${chunks}</html>`, routes });
   await runServerVerification(app, { fetchImpl: (url, options) => { if (/chunk3\.js$/.test(url)) fetches++; return counted(url, options); }, timeout: 100, totalTimeout: 1000 });
   check('each public script is downloaded once per scan and shared by the probes', () => assert.equal(fetches, 1));
+}
+{
+  const chunks = Array.from({ length: 25 }, (_, i) => `<script src="/big${i}.js"></script>`).join('');
+  const routes = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`https://app.example/big${i}.js`, { body: i === 22 ? `const key="${privateKey}";` : 'export const x=1;' }]));
+  const capped = await inspect({ body: `<html>${chunks}</html>`, routes });
+  check('scripts beyond the cap are reported as unread, never as a pass', () => {
+    assert.equal(capped.verdict.items.find(item => item.id === 'info.secret-exposed').status, 'unknown');
+    assert.equal(capped.verdict.items.find(item => item.id === 'code.google-key.open').status, 'unknown');
+    assert.equal(capped.verdict.eligible, true);
+  });
 }
 const googleKey = 'AIza' + rand(35);
 function googleFixture(answer) {

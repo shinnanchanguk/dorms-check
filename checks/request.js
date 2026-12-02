@@ -25,8 +25,10 @@ export function createScanRequest(options = {}) {
     const hit = cache.get(key);
     if (hit && hit.maxBody >= wanted) return hit.promise;
     const promise = send(url, requestOptions).then(res => {
-      // A failed or cut-off attempt is not a reusable observation.
-      if (!res.ok || !res.status || res.status >= 500 || res.status === 429) cache.delete(key);
+      // A failed attempt is not a reusable observation, except a timeout: asking a slow app for the same file
+      // again within one scan only multiplies its load. Never drop a newer entry that replaced this one.
+      const failed = !res.ok || !res.status || res.status >= 500 || res.status === 429;
+      if (failed && !res.aborted && cache.get(key)?.promise === promise) cache.delete(key);
       return res;
     });
     cache.set(key, { promise, maxBody: wanted });
