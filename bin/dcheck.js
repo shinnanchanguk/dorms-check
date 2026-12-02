@@ -35,6 +35,8 @@ import { readDesignIdea, buildDesignState, readDesignDecisions, makeDesignDecisi
 import { DESIGN_GROUPS } from '../catalog/design.js';
 import { scanCost, detectHosts, estimateMonthly, ESTIMATE_LIMITS, measureBuild, readCostDecisions, makeCostDecision, buildCostState, renderCostMd, COST_DECISIONS_FILE } from '../core/cost.js';
 import { COST_TOOLS } from '../catalog/cost.js';
+import { readGuideAnswers, mergeGuideAnswers, guideSignals, collectGuideFiles, buildGuideContext, rankGuide, missingQuestions, guideOpenTargets, renderGuideMd, GUIDE_ANSWERS_FILE } from '../core/cost-guide.js';
+import { GUIDE_LADDER } from '../catalog/cost-guide.js';
 import { loadFeatures, featureProgress, renderMenuHtml, textMenu } from '../core/menu.js';
 import { spawn } from 'node:child_process';
 
@@ -61,6 +63,8 @@ function help() {
   log.plain('  dcheck design [--idea "<앱 한 줄 설명>"]    사전 설계: 데이터·로그인·서버 사용량·학교 도입을 미리 정하기');
   log.plain('  dcheck design decide --id <항목> --choice <값> [--reason "<이유>"]');
   log.plain('  만드는 중');
+  log.plain('  dcheck cost guide [--scale ..] [--ai ..] [--login ..] [--event ..]   사용량 길잡이: 이 앱에서 먼저 볼 것부터(설계 → 무료 → 요금제)');
+  log.plain('  dcheck cost open <항목> [--step <번호>]       길잡이 단계의 화면(설정 · 한도 페이지)을 브라우저로 열기');
   log.plain('  dcheck cost                                서버 사용량: 요금을 헛쓰는 코드 무늬 찾기');
   log.plain('  dcheck cost estimate --users <명> [--interval <초>]   한 달 요청 어림셈');
   log.plain('  dcheck cost guard                          비용 한도·알림 켜는 곳(Vercel·Supabase·Cloudflare·Netlify)');
@@ -934,8 +938,10 @@ function runCostCmd() {
     outputMachineResult({ ok: true, id, ...made.value }, { json, success: `기록했어요: ${id} → ${made.value.choice}. .dorms-check/COST.md 를 다시 만들었어요.` });
     return;
   }
-  if (!['scan', 'estimate', 'guard', 'tools'].includes(sub)) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck cost [scan|estimate|guard|tools|decide]' }, { json }); return; }
+  if (sub === 'open') { runCostOpen(json); return; }
+  if (!['scan', 'estimate', 'guard', 'tools', 'guide'].includes(sub)) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck cost [guide|open|scan|estimate|guard|tools|decide]' }, { json }); return; }
   const hosts = detectHosts(root);
+  if (sub === 'guide') { runCostGuide(json, hosts); return; }
   if (sub === 'tools') {
     const which = opt('run', '');
     if (!which) {
@@ -1003,6 +1009,46 @@ function runCostCmd() {
   }
   log.plain(color.dim('  자세한 설명·고치는 법·비용 한도 켜기: .dorms-check/COST.md'));
   log.plain(color.dim('  일부러 둔 자리는 그 줄 가까이에 cost-ok: <이유> 주석을 달면 빠져요.'));
+}
+
+function runCostGuide(json, hosts) {
+  const prev = readGuideAnswers(STATE_DIR);
+  const { next: answers, bad } = mergeGuideAnswers(prev, { scale: opt('scale', ''), ai: opt('ai', ''), login: opt('login', ''), event: opt('event', '') });
+  if (bad.length) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: bad.join(' · ') }, { json }); return; }
+  if (JSON.stringify(answers) !== JSON.stringify(prev)) safeWrite(root, path.join(STATE_DIR, GUIDE_ANSWERS_FILE), JSON.stringify(answers, null, 2) + '\n');
+  const scan = scanCost(root);
+  const findings = {};
+  for (const h of scan.found) findings[h.id] = (findings[h.id] || 0) + 1;
+  const signals = guideSignals(root, collectGuideFiles(root, scan.codePaths || []));
+  const ctx = buildGuideContext({ answers, signals, findings, hosts, designDecisions: readDesignDecisions(STATE_DIR) });
+  const ranked = rankGuide(ctx);
+  const missing = missingQuestions(answers);
+  safeWrite(root, path.join(STATE_DIR, 'COST-GUIDE.md'), renderGuideMd({ ranked, ctx, answers, missing }));
+  if (json) { console.log(JSON.stringify({ ok: true, command: 'cost guide', ladder: GUIDE_LADDER, answers, missing, context: { scale: ctx.scale, store: ctx.store, hosts, aiVendors: ctx.aiVendors, realtime: ctx.realtime, uploads: ctx.uploads, publicSecretAi: ctx.publicSecretAi }, items: ranked }, null, 2)); return; }
+  log.title('사용량 길잡이(중요한 것부터)');
+  log.plain('  돈을 쓰기 전 순서: ' + GUIDE_LADDER.map(s => `${s.step} ${s.name}`).join(' → '));
+  if (missing.length) { log.plain('  먼저 답해 주세요(답하면 순서가 더 정확해져요):'); for (const q of missing) log.plain(color.dim(`    ${q.ask}  --${q.key} ${Object.entries(q.choices).map(([k, v]) => k + '=' + v).join(' · ')}`)); }
+  if (!ranked.length) log.plain('  지금 정보로는 걱정할 사용량 문제를 찾지 못했어요.');
+  for (const r of ranked) log.plain(`  ${r.rank}. [${r.level}] ${r.title} ${color.dim('(' + r.id + ')')}`);
+  log.plain(color.dim('  항목마다 따라 할 단계 · 무료 다른 길 · 요금제가 불가피한 때: .dorms-check/COST-GUIDE.md'));
+  log.plain(color.dim('  화면 열기: dcheck cost open <항목> [--step 번호]'));
+}
+
+function runCostOpen(json) {
+  const id = args[1] && !args[1].startsWith('--') ? args[1] : opt('id', '');
+  const stepNo = opt('step', '') ? Number(opt('step', '')) : 0;
+  if (opt('step', '') && !(Number.isInteger(stepNo) && stepNo > 0)) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: '--step 에는 1 이상 정수를 넣어 주세요.' }, { json }); return; }
+  const r = guideOpenTargets(id, stepNo);
+  if (!r.ok) { outputMachineResult({ ok: false, code: 'NO_TARGET', exitCode: 1, reason: r.reason }, { json }); return; }
+  if (json) { console.log(JSON.stringify({ ok: true, command: 'cost open', id, targets: r.targets.map(t => ({ step: t.no, url: t.open, label: t.label, button: t.button || '' })) }, null, 2)); if (flag('no-open')) return; }
+  for (const t of r.targets) {
+    if (!json) { log.plain(`  ${t.no}. ${t.label}: ${t.open}`); if (t.button) log.plain(color.dim('     누를 곳: ' + t.button)); }
+    if (flag('no-open')) continue;
+    const opener = process.platform === 'darwin' ? ['open', [t.open]] : process.platform === 'win32' ? ['explorer.exe', [t.open]] : ['xdg-open', [t.open]];
+    try { const c = spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }); c.on('error', () => log.plain('  브라우저를 열지 못했어요. 위 주소를 직접 열어 주세요.')); c.unref(); }
+    catch { log.plain('  브라우저를 열지 못했어요. 위 주소를 직접 열어 주세요.'); }
+  }
+  if (!json && /supabase\.com\/dashboard\/(project|org)\/_/.test(r.targets.map(t => t.open).join(' '))) log.plain(color.dim('  Supabase 화면이 프로젝트를 고르라고 하면 이 앱의 프로젝트를 누르면 돼요.'));
 }
 
 function runMenu() {

@@ -46,6 +46,21 @@ export function allowed(lines, index) {
   return false;
 }
 
+// useEffect( 의 괄호가 닫히는 줄과, 두 번째 값(의존 배열) 없이 닫혔는지. 40줄 안에 못 닫히면 판정하지 않는다.
+function effectEnd(lines, start) {
+  let depth = 0, seen = false, last = '';
+  for (let i = start; i < Math.min(lines.length, start + 40); i++) {
+    const l = lines[i].replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '""');
+    for (let k = i === start ? l.indexOf('useEffect') : 0; k < l.length; k++) {
+      const c = l[k];
+      if (c === '(' || c === '{' || c === '[') { depth++; seen = true; }
+      else if (c === ')' || c === '}' || c === ']') { depth--; if (seen && depth === 0) return { line: i, noDeps: last === '}' }; }
+      if (!/\s/.test(c)) last = c;
+    }
+  }
+  return null;
+}
+
 // 파일 하나에서 무늬를 찾는다. file 은 저장소 기준 상대 경로(슬래시).
 export function scanCostFile(file, text) {
   const out = [], lines = text.split('\n');
@@ -75,6 +90,7 @@ export function scanCostFile(file, text) {
       if (!/\.(limit|range|single|maybeSingle|eq|in|match|filter|neq|gt|gte|lt|lte|like|ilike|is|textSearch|or|contains)\s*\(|head\s*:\s*true|count\s*:/.test(near)) push('cost.load-all', i, l.trim());
     }
     if (/getDocs\(\s*collection\(/.test(l)) push('cost.load-all', i, l.trim());
+    if (/\buseEffect\s*\(/.test(l)) { const end = effectEnd(lines, i); if (end && end.noDeps && CALLS.test(lines.slice(i, end.line + 1).join('\n'))) push('cost.effect-loop', i, l.trim()); }
   });
   { const i = lines.findIndex(l => SHEET_DB.test(l)); if (i >= 0) push('cost.sheet-db', i, lines[i].trim()); }
   if (isRoute && !PERSONAL.test(text) && !/s-maxage|max-age=[1-9]|revalidate\s*=\s*[1-9]/.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
@@ -99,6 +115,7 @@ export function scanCost(root) {
   } catch { files = []; }
   if (!files.length) files = walk(root, { maxFiles: 60000 });
   let codeFiles = 0;
+  const codePaths = [];
   for (const f of files) {
     const r = rel(f);
     // 중간 폴더까지 링크가 아니고 저장소 안인 파일만 읽는다(받아 온 저장소가 src 를 바깥으로 이어 둘 수 있다).
@@ -114,9 +131,10 @@ export function scanCost(root) {
     if (!(path.basename(r) === 'vercel.json' || /\.github\/workflows\//.test(r) || (CODE.test(r) && !SKIP.test(r)))) continue;
     const text = read(f); if (text == null) continue;
     codeFiles++;
+    if (codePaths.length < 4000) codePaths.push(r);
     found.push(...scanCostFile(r, text));
   }
-  return { found, codeFiles };
+  return { found, codeFiles, codePaths };
 }
 
 // 배포하는 곳 짐작(설정 파일·패키지 기준).
