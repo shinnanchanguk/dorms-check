@@ -919,11 +919,12 @@ function runHarnessCmd() {
       const blocked = plan.writes.filter(w => w.action === 'blocked').map(w => w.dest).concat(plan.settingsAction === 'blocked' ? ['.claude/settings.json'] : [], plan.agentsAction === 'blocked' ? ['AGENTS.md'] : []);
       const result = confirm ? applyHarness(root, picked.ids, { version, force }) : null;
       if (result && stateDirIsSafe()) safeWrite(root, path.join(STATE_DIR, 'harness-applied.json'), JSON.stringify({ version, items: picked.ids, at: new Date().toISOString() }, null, 2) + '\n');
-      if (json) { console.log(JSON.stringify({ ok: true, command: 'harness add', applied: !!result, items: picked.ids, addedRequired: picked.added, writes: plan.writes.map(w => ({ dest: w.dest, action: w.action })), settings: plan.settingsAction, agentsMd: plan.agentsAction, blocked, written: result ? result.written : [] }, null, 2)); return; }
+      if (json) { console.log(JSON.stringify({ ok: true, command: 'harness add', applied: !!result, items: picked.ids, addedRequired: picked.added, writes: plan.writes.map(w => ({ dest: w.dest, action: w.action })), settings: plan.settingsAction, hooksHeld: plan.hooksHeld, agentsMd: plan.agentsAction, blocked, written: result ? result.written : [] }, null, 2)); return; }
       log.title(confirm ? 'AI 보안 하네스를 넣었어요' : 'AI 보안 하네스 넣기 계획(아직 아무것도 바꾸지 않았어요)');
       if (picked.added.length) log.plain(`  함께 필요한 항목을 더했어요: ${picked.added.join(', ')}`);
       for (const w of plan.writes) log.plain(`  ${actionLabel(w.action)}: ${w.dest}`);
-      if (plan.settingsAction !== 'none') log.plain(`  ${{ create: '새로 만듦', update: '훅 등록을 더함', keep: '그대로(이미 등록됨)', blocked: '건드리지 않음' }[plan.settingsAction]}: .claude/settings.json (훅 ${plan.hooks.length}개, 다른 설정은 그대로)`);
+      if (plan.settingsAction !== 'none') log.plain(`  ${{ create: '새로 만듦', update: '훅 등록을 더함', keep: '그대로(이미 등록됨)', blocked: '건드리지 않음', held: '등록하지 않음' }[plan.settingsAction]}: .claude/settings.json (훅 ${plan.hooks.length - plan.hooksHeld.length}개, 다른 설정은 그대로)`);
+      if (plan.hooksHeld.length) log.warn(`  훅으로 등록하지 않은 파일: ${plan.hooksHeld.join(', ')} (도름스체크가 넣은 내용과 달라요. 내용을 확인한 뒤 --force 로 덮어 넣을 수 있어요)`);
       log.plain(`  ${{ create: '새로 만듦', update: '구역을 고침', keep: '그대로', blocked: '건드리지 않음' }[plan.agentsAction]}: AGENTS.md ("보안 하네스" 구역만, 다른 내용은 그대로)`);
       if (blocked.length) log.warn(`  건드리지 않은 곳: ${blocked.join(', ')} (링크이거나 형식을 읽을 수 없어요. 직접 확인해 주세요)`);
       if (!confirm) log.plain(color.dim(plan.changes ? '  이대로 넣으려면 같은 명령 끝에 --confirm-apply 를 붙이세요.' : '  바꿀 것이 없어요. 이미 들어 있어요.'));

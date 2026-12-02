@@ -19,7 +19,8 @@ try {
   if (!sid || typeof tp !== 'string') process.exit(0);
   const st = fs.statSync(tp);
   if (!st.isFile() || st.size > 200 * 1024 * 1024) process.exit(0);
-  const flagDir = path.join(os.tmpdir(), 'dcheck-harness');
+  let uid = 'u'; try { uid = String(os.userInfo().uid); } catch { /* 그대로 */ }
+  const flagDir = path.join(os.tmpdir(), 'dcheck-harness-' + uid);
   const flag = path.join(flagDir, 'reminded-' + sid);
   if (fs.existsSync(flag)) process.exit(0);
 
@@ -44,8 +45,9 @@ try {
     if (reviewed) break;
   }
   if (!changed || reviewed) process.exit(0);
-  fs.mkdirSync(flagDir, { recursive: true });
-  fs.writeFileSync(flag, '');
+  fs.mkdirSync(flagDir, { recursive: true, mode: 0o700 });
+  if (fs.lstatSync(flagDir).isSymbolicLink()) process.exit(0);
+  fs.writeFileSync(flag, '', { flag: 'wx', mode: 0o600 });
   process.stdout.write(JSON.stringify({
     decision: 'block',
     reason: '[도름스체크 하네스] 이번 대화에서 코드를 바꿨는데 보안 점검을 받지 않았어요. 마치기 전에 dcheck-security-bot 을 새 에이전트로 띄워 주세요. 봇에게는 바뀐 파일 목록과 저장소 경로만 주고, 무엇을 왜 고쳤는지는 적지 않아요(.claude/rules/dcheck-security-always.md). 실제로는 글 · 설정만 바꿨다면 그대로 마쳐도 돼요. 이 알림은 대화마다 한 번만 떠요.',

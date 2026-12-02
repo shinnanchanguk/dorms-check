@@ -116,7 +116,7 @@ export const HARNESS_ITEMS = [
   {
     id: 'secret-guard', group: 'guard', recommended: true, requires: [],
     title: '비밀값이 바깥으로 나가는 명령 막기',
-    what: 'AI 가 돌리려는 명령이 키 · 토큰 · .env 파일을 클립보드나 네트워크로 내보내려 하면 실행 전에 막고, 가리는 방법을 안내해요.',
+    what: 'AI 가 돌리려는 명령이 키 · 토큰 · .env 파일을 클립보드나 네트워크로 내보내려 하면 실행 전에 막고, 가리는 방법을 안내해요. 흔한 모양만 잡는 보조 장치라서, 비밀값 약속(secrets)과 함께 써요.',
     why: '되돌릴 수 없는 한 가지라서 이것만 실제로 막아요.',
     side: 'Claude Code 에서만 동작해요. 드물게 정상 명령이 막히면 그 명령은 선생님이 직접 실행해야 해요.',
     files: [{ src: 'hooks/dcheck-secret-guard.mjs', dest: '.claude/hooks/dcheck-secret-guard.mjs' }],

@@ -13,7 +13,7 @@ const MODE = process.argv[2] || 'baseline';
 if (!['baseline', 'deep'].includes(MODE)) { console.log('사용법: node .claude/dcheck/security-scan.mjs <baseline|deep>'); process.exit(2); }
 const ROOT = process.cwd();
 const CAP = Math.min(Math.max(parseInt(process.env.DCHECK_SCAN_CAP || '40', 10) || 40, 5), 400);
-const DCHECK = 'npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v__DCHECK_VERSION__.tar.gz';
+const DCHECK_URL = 'https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v__DCHECK_VERSION__.tar.gz';
 const WIN = process.platform === 'win32';
 const skipped = [];
 
@@ -27,14 +27,48 @@ function show(text) {
   if (lines.length > CAP) note(`(${lines.length - CAP}줄 더 있음. DCHECK_SCAN_CAP 으로 늘릴 수 있어요)`);
   return lines.length;
 }
+// 실행 파일은 PATH 에서 절대 경로로 찾는다. 이 저장소 안에 있는 것 · 상대 경로 항목은 쓰지 않는다
+// (윈도우는 현재 폴더의 git.exe 같은 파일을 먼저 실행한다. 남이 준 저장소가 그 자리에 파일을 심어 둘 수 있다).
+const ROOT_REAL = (() => { try { return fs.realpathSync(ROOT); } catch { return ROOT; } })();
+const inside = p => { const a = WIN ? p.toLowerCase() : p, b = WIN ? ROOT_REAL.toLowerCase() : ROOT_REAL; return a === b || a.startsWith(b + path.sep); };
+const exeCache = new Map();
+function resolveExe(name) {
+  if (exeCache.has(name)) return exeCache.get(name);
+  let found = null;
+  const exts = WIN ? ['.exe', '.com'] : [''];
+  for (const dir of String(process.env.PATH || process.env.Path || '').split(path.delimiter)) {
+    if (!dir || !path.isAbsolute(dir)) continue;
+    for (const ext of exts) {
+      const cand = path.join(dir, name + ext);
+      try { const real = fs.realpathSync(cand); if (fs.statSync(real).isFile() && !inside(real) && !inside(cand)) { found = cand; break; } } catch { /* 없음 */ }
+    }
+    if (found) break;
+  }
+  exeCache.set(name, found);
+  return found;
+}
+// 프로젝트의 .npmrc 가 받는 곳(registry)을 바꾸지 못하게 고정하고, git 이 묻거나 시스템 설정을 읽지 않게 한다.
+const SAFE_ENV = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1', npm_config_registry: 'https://registry.npmjs.org/', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
 // 인자는 배열로만 넘긴다(셸을 거치지 않는다).
 function run(cmd, args, opts = {}) {
-  return spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: opts.timeout || 180000, windowsHide: true, env: opts.env || process.env });
+  const exe = path.isAbsolute(cmd) ? cmd : resolveExe(cmd);
+  if (!exe) return { error: new Error('not found'), status: null, stdout: '', stderr: '' };
+  return spawnSync(exe, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: opts.timeout || 180000, windowsHide: true, env: SAFE_ENV, shell: false });
 }
 const have = cmd => { const r = run(cmd, ['--version'], { timeout: 15000 }); return !r.error && r.status === 0; };
+// npx 는 지금 돌고 있는 node 옆의 npm 에서 찾아 node 로 직접 돌린다(셸 · npx.cmd 를 거치지 않는다).
+function npxCli() {
+  const base = path.dirname(process.execPath);
+  for (const rel of [['node_modules', 'npm', 'bin', 'npx-cli.js'], ['..', 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js']]) {
+    const cand = path.join(base, ...rel);
+    try { if (fs.statSync(cand).isFile() && !inside(fs.realpathSync(cand))) return cand; } catch { /* 없음 */ }
+  }
+  return null;
+}
 
-// 남이 준 저장소의 .git/config 가 git 을 부를 때 명령을 돌리게 할 수 있다. 그 길을 끄고 부른다.
-const GIT_SAFE = ['-c', 'core.fsmonitor=', '-c', `core.hooksPath=${os.devNull}`, '-c', 'diff.external=', '-c', 'core.pager=cat', '-c', 'protocol.ext.allow=never'];
+// 남이 준 저장소의 .git/config 가 git 을 부를 때 명령을 돌리게 할 수 있다. 훅 · 파일 감시 · 바깥 diff · 페이저 길은 끄고 부른다.
+// 필터 드라이버(.gitattributes + filter.*.clean)는 이것으로 못 막는다. 믿을 수 없는 저장소라면 이 검사를 돌리기 전에 .git/config 를 먼저 읽는다.
+const GIT_SAFE = ['-c', 'core.fsmonitor=', '-c', `core.hooksPath=${os.devNull}`, '-c', 'diff.external=', '-c', 'core.pager=cat', '-c', 'protocol.ext.allow=never', '-c', 'core.untrackedCache=false', '-c', 'core.sshCommand=false'];
 function changedFiles() {
   const out = new Set();
   for (const a of [['diff', '--name-only', 'HEAD'], ['diff', '--name-only', '--staged'], ['ls-files', '--others', '--exclude-standard']]) {
@@ -54,10 +88,11 @@ console.log(`바뀐 파일 ${changed.length}개 (baseline 은 이 파일 중심,
 // 1) dcheck scan: 비밀값 · 브라우저 묶음의 비밀 · 위험한 코드 · Supabase 마이그레이션(RLS) · 헤더 설정
 head('도름스체크 scan (코드만)');
 {
-  // 고정된 문자열만 셸에 넘긴다(윈도우의 npx.cmd 는 셸이 있어야 돈다). 바깥에서 온 값은 들어가지 않는다.
-  const r = spawnSync(`${DCHECK} scan --code-only --json`, { cwd: ROOT, shell: true, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 240000, windowsHide: true });
+  const cli = npxCli();
+  const scanArgs = ['-y', DCHECK_URL, 'scan', '--code-only', '--json'];
+  const r = cli ? run(process.execPath, [cli, ...scanArgs], { timeout: 240000 }) : WIN ? { stdout: '' } : run('npx', scanArgs, { timeout: 240000 });
   let parsed = null;
-  try { parsed = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))); } catch { /* 아래에서 처리 */ }
+  try { parsed = JSON.parse(String(r.stdout || '').slice(String(r.stdout || '').indexOf('{'))); } catch { /* 아래에서 처리 */ }
   if (parsed) {
     const items = (parsed.results || parsed.items || parsed.findings || []).filter(x => x && !['pass', 'ok', 'skip'].includes(String(x.status || x.verdict || '').toLowerCase()));
     if (!items.length) note('눈에 띄는 항목 없음(자세한 내용은 .dorms-check/ 의 보고서)');
@@ -75,6 +110,7 @@ head('Semgrep (코드 패턴)');
 if (have('semgrep')) {
   const confs = (process.env.DCHECK_SEMGREP_CONFIG || 'p/security-audit p/secrets').split(/\s+/).filter(c => /^[\w./:@-]+$/.test(c)).flatMap(c => ['--config', c]);
   const targets = MODE === 'baseline' ? changed.slice(0, 400) : ['.'];
+  if (fs.existsSync(path.join(ROOT, '.semgrepignore'))) note('참고: 저장소에 .semgrepignore 가 있어요. 일부 파일이 검사에서 빠졌을 수 있으니 그 파일을 확인하세요.');
   if (!targets.length) note('바뀐 파일이 없어 건너뜀');
   else {
     const r = run('semgrep', [...confs, '--metrics=off', '--timeout', '60', '--quiet', '--', ...targets], { timeout: 300000 });
@@ -91,6 +127,7 @@ if (have('gitleaks')) {
   try { found = JSON.parse(fs.readFileSync(tmp, 'utf8')); } catch { /* 없음 */ }
   try { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); } catch { /* 남아도 값은 가려져 있다 */ }
   if (found.length) show(found.map(f => `[${f.RuleID}] ${f.File}:${f.StartLine}`).join('\n'));
+  if (['.gitleaks.toml', '.gitleaksignore'].some(f => fs.existsSync(path.join(ROOT, f)))) note('참고: 저장소에 gitleaks 설정(.gitleaks.toml · .gitleaksignore)이 있어요. 허용 목록으로 빠진 것이 없는지 그 파일을 확인하세요.');
   note(`gitleaks ${found.length}건(값은 가려서 보여요. 시험용 가짜 값인지 파일을 열어 확인하세요)`);
 } else { skipped.push('gitleaks'); note('건너뜀(깔려 있지 않음). 깔려면: brew install gitleaks'); }
 
@@ -98,12 +135,13 @@ if (MODE === 'deep') {
   // 4) trufflehog: 비밀값이 실제로 살아 있는지
   head('TruffleHog (살아 있는 비밀값)');
   if (have('trufflehog')) {
-    // 확인 모드는 찾은 값을 그 서비스에 보내 살아 있는지 본다. 내 저장소가 아니면 DCHECK_TRUFFLEHOG_VERIFY=0.
-    const verify = process.env.DCHECK_TRUFFLEHOG_VERIFY !== '0';
+    // 확인 모드는 찾은 값을 그 서비스에 보내 살아 있는지 본다. 그래서 기본은 끔이고, 내 저장소에서 원할 때만 DCHECK_TRUFFLEHOG_VERIFY=1.
+    const verify = process.env.DCHECK_TRUFFLEHOG_VERIFY === '1';
     const r = run('trufflehog', ['filesystem', '.', verify ? '--results=verified' : '--no-verification', '--no-update', '--json'], { timeout: 300000 });
     const hits = [];
     for (const l of r.stdout.split('\n')) { try { const j = JSON.parse(l); if (j.SourceMetadata) hits.push(`${j.Verified ? '살아 있음' : '미확인'}  ${j.DetectorName}  ${j.SourceMetadata?.Data?.Filesystem?.file || '?'}`); } catch { /* 줄이 아님 */ } }
-    if (hits.length) show(hits.join('\n')); else note(verify ? '살아 있는 비밀값 없음' : '후보 없음(확인 끔)');
+    if (hits.length) show(hits.join('\n')); else note(verify ? '살아 있는 비밀값 없음' : '후보 없음');
+    if (!verify) note('(후보가 실제로 살아 있는지는 확인하지 않았어요. 내 저장소라면 DCHECK_TRUFFLEHOG_VERIFY=1 로 확인할 수 있어요)');
   } else { skipped.push('trufflehog'); note('건너뜀(깔려 있지 않음). 깔려면: brew install trufflehog'); }
 
   // 5) osv-scanner: 의존성의 알려진 약점
@@ -126,6 +164,9 @@ note('이 출력은 첫 근거예요. 보안 점검 봇이 코드를 읽고 점�
 
 async function slopsquat() {
   const names = { npm: new Set(), pypi: new Set() };
+  // 따로 받는 곳이 정해진 묶음(@회사/…)은 공개 레지스트리에 이름을 묻지 않는다(비공개 패키지 이름이 새지 않게).
+  const privateScopes = new Set();
+  try { for (const m of fs.readFileSync(path.join(ROOT, '.npmrc'), 'utf8').matchAll(/^\s*(@[\w.-]+):registry\s*=/gm)) privateScopes.add(m[1]); } catch { /* 없음 */ }
   const skip = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'vendor', '.venv', 'venv']);
   (function walk(dir, depth) {
     if (depth > 2) return;
@@ -138,7 +179,7 @@ async function slopsquat() {
       let text = '';
       try { if (fs.statSync(p).size > 1024 * 1024) continue; text = fs.readFileSync(p, 'utf8'); } catch { continue; }
       if (e.name === 'package.json') {
-        try { const j = JSON.parse(text); for (const k of ['dependencies', 'devDependencies', 'peerDependencies']) for (const n of Object.keys(j[k] || {})) if (/^(@[\w.-]+\/)?[\w.-]+$/.test(n)) names.npm.add(n); } catch { /* 깨진 파일 */ }
+        try { const j = JSON.parse(text); for (const k of ['dependencies', 'devDependencies', 'peerDependencies']) for (const n of Object.keys(j[k] || {})) if (/^(@[\w.-]+\/)?[\w.-]+$/.test(n) && !privateScopes.has(n.split('/')[0])) names.npm.add(n); } catch { /* 깨진 파일 */ }
       } else if (/^requirements(-dev)?\.txt$/.test(e.name)) {
         for (const l of text.split('\n')) { const n = l.trim().split(/[<>=!~ \[;#]/)[0].trim(); if (/^[A-Za-z0-9][\w.-]*$/.test(n)) names.pypi.add(n); }
       }

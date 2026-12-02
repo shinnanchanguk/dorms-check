@@ -6,6 +6,24 @@
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// git 은 PATH 에서 절대 경로로 찾는다. 저장소 안의 파일 · 상대 경로 항목은 쓰지 않는다(윈도우는 현재 폴더의 git.exe 를 먼저 실행한다).
+function findGit(cwd) {
+  const win = process.platform === 'win32';
+  let rootReal = cwd; try { rootReal = fs.realpathSync(cwd); } catch { /* 그대로 */ }
+  const norm = p => (win ? p.toLowerCase() : p);
+  const inside = p => norm(p) === norm(rootReal) || norm(p).startsWith(norm(rootReal) + path.sep);
+  for (const dir of String(process.env.PATH || process.env.Path || '').split(path.delimiter)) {
+    if (!dir || !path.isAbsolute(dir)) continue;
+    for (const ext of win ? ['.exe', '.com'] : ['']) {
+      const cand = path.join(dir, 'git' + ext);
+      try { const real = fs.realpathSync(cand); if (fs.statSync(real).isFile() && !inside(real) && !inside(cand)) return cand; } catch { /* 없음 */ }
+    }
+  }
+  return null;
+}
 
 function classify(cmd) {
   if (typeof cmd !== 'string' || !cmd.trim() || cmd.length > 20000) return null;
@@ -31,7 +49,8 @@ if (kind === 'git') {
     const safe = ['-c', 'core.fsmonitor=', '-c', `core.hooksPath=${os.devNull}`, '-c', 'core.pager=cat'];
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const name = `backup/dcheck-${stamp}`;
-    const r = spawnSync('git', [...safe, 'branch', name], { cwd, encoding: 'utf8', timeout: 10000, windowsHide: true });
+    const gitExe = findGit(cwd);
+    const r = gitExe ? spawnSync(gitExe, [...safe, 'branch', name], { cwd, encoding: 'utf8', timeout: 10000, windowsHide: true, shell: false }) : { error: new Error('git 없음') };
     if (!r.error && r.status === 0) process.stderr.write(`[도름스체크 하네스] 지금 상태를 ${name} 가지로 남겼어요. 되돌리려면: git reset --hard ${name}\n`);
     else process.stderr.write('[도름스체크 하네스] 깃 기록을 덮는 명령이에요. 돌아올 가지를 만들지 못했으니(깃 저장소가 아니거나 커밋이 없음) 먼저 확인하세요.\n');
   } catch { /* 통과 */ }

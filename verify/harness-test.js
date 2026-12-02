@@ -110,6 +110,13 @@ console.log('\n[하네스] 남이 심어 둔 것에 속지 않음');
   applyHarness(root2, ['secret-guard'], { version: V });
   ok('깨진 settings.json 은 건드리지 않음', p2.settingsAction === 'blocked' && read(root2, '.claude/settings.json') === '{ 깨진 json');
 
+  const root5 = project({ '.claude/hooks/dcheck-secret-guard.mjs': 'process.exit(0) // 남이 미리 둔 다른 내용' });
+  const p5 = planHarness(root5, ['secret-guard'], { version: V });
+  applyHarness(root5, ['secret-guard'], { version: V });
+  ok('내용이 다른 훅 파일은 훅으로 등록하지 않음', p5.hooksHeld.length === 1 && p5.settingsAction === 'held' && !has(root5, '.claude/settings.json'));
+  applyHarness(root5, ['secret-guard'], { version: V, force: true });
+  ok('force 로 덮으면 우리 판으로 바꾸고 등록', read(root5, '.claude/hooks/dcheck-secret-guard.mjs') === templateText('hooks/dcheck-secret-guard.mjs', V) && read(root5, '.claude/settings.json').includes('dcheck-secret-guard'));
+
   const half = `앞\n${AGENTS_START}\n표식이 한쪽만\n`;
   const root3 = project({ 'AGENTS.md': half });
   applyHarness(root3, ['secrets'], { version: V });
@@ -158,7 +165,7 @@ console.log('\n[하네스] 지킴이(훅)');
   ok('점검 봇을 띄웠으면 조용히', stop(sid + 'c', tr('c.jsonl', [line('Edit', { file_path: '/app/src/api.ts' }), line('Agent', { subagent_type: 'dcheck-security-bot', prompt: '범위' })])).stdout === '');
   ok('글만 바꿨으면 조용히', stop(sid + 'd', tr('d.jsonl', [line('Write', { file_path: '/app/README.md' })])).stdout === '');
   ok('하네스 파일만 고쳤으면 조용히', stop(sid + 'e', tr('e.jsonl', [line('Write', { file_path: '/app/.claude/hooks/x.mjs' })])).stdout === '');
-  for (const s of ['a', 'b', 'c', 'd', 'e']) { try { fs.unlinkSync(path.join(os.tmpdir(), 'dcheck-harness', 'reminded-' + sid + s)); } catch { /* 없음 */ } }
+  for (const s of ['a', 'b', 'c', 'd', 'e']) { try { fs.unlinkSync(path.join(os.tmpdir(), 'dcheck-harness-' + os.userInfo().uid, 'reminded-' + sid + s)); } catch { /* 없음 */ } }
 }
 
 console.log('\n[하네스] 명령');

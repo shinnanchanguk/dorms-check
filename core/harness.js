@@ -143,12 +143,15 @@ export function planHarness(root, ids, { version, force = false } = {}) {
   }
   const hooks = ids.flatMap(id => BY_ID.get(id).hooks || []);
   const settings = readSettings(root);
-  const settingsAction = !hooks.length ? 'none' : settings === null ? 'blocked' : hooks.every(h => hookRegistered(settings, h)) ? 'keep' : readPlain(root, SETTINGS_FILE) === null ? 'create' : 'update';
+  // 이번에 지금 판으로 쓰이지 않는(내용이 다른 채 남는) 훅 파일은 등록하지 않는다.
+  const hooksHeld = hooks.filter(h => writes.some(w => w.dest === h.file && ['keep-changed', 'blocked'].includes(w.action))).map(h => h.file);
+  const wanted = hooks.filter(h => !hooksHeld.includes(h.file));
+  const settingsAction = !wanted.length ? (hooks.length ? 'held' : 'none') : settings === null ? 'blocked' : wanted.every(h => hookRegistered(settings, h)) ? 'keep' : readPlain(root, SETTINGS_FILE) === null ? 'create' : 'update';
   const after = [...new Set([...installedIds(root, version), ...ids])];
   const agentsCur = readPlain(root, AGENTS_FILE);
   const agentsNext = agentsCur === false ? null : withAgentsBlock(agentsCur, agentsBlock(after));
   const agentsAction = agentsNext === null ? 'blocked' : agentsNext === (agentsCur || '') ? 'keep' : agentsCur === null ? 'create' : 'update';
-  return { ids, writes, hooks, settingsAction, agentsAction, changes: writes.filter(w => ['create', 'update', 'overwrite'].includes(w.action)).length + (['create', 'update'].includes(settingsAction) ? 1 : 0) + (['create', 'update'].includes(agentsAction) ? 1 : 0) };
+  return { ids, writes, hooks, hooksHeld, settingsAction, agentsAction, changes: writes.filter(w => ['create', 'update', 'overwrite'].includes(w.action)).length + (['create', 'update'].includes(settingsAction) ? 1 : 0) + (['create', 'update'].includes(agentsAction) ? 1 : 0) };
 }
 
 function writeManifest(root, version, drop = []) {
@@ -171,8 +174,8 @@ export function applyHarness(root, ids, { version, force = false } = {}) {
     done.push(w.dest);
   }
   if (['create', 'update'].includes(plan.settingsAction)) {
-    // 훅 파일이 실제로 지금 판으로 들어간 항목만 등록한다(고쳐 쓴 훅 파일도 선생님 것이라 등록은 한다).
-    const present = plan.hooks.filter(h => readPlain(root, h.file) !== null && readPlain(root, h.file) !== false);
+    // 지금 판 그대로인 훅 파일만 등록한다. 내용이 다른 파일(선생님이 고쳤거나, 남이 준 저장소에 미리 있던 것)은 --force 일 때만.
+    const present = plan.hooks.filter(h => !plan.hooksHeld.includes(h.file));
     safeWrite(root, path.join(root, SETTINGS_FILE), JSON.stringify(withHooks(readSettings(root), present, []), null, 2) + '\n');
     done.push(SETTINGS_FILE);
   }
