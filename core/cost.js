@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES } from '../catalog/cost.js';
 import { walk, readJsonSafe } from './util.js';
 import { cleanReason } from './school-ops.js';
@@ -47,7 +48,7 @@ export function scanCostFile(file, text) {
     if (iv) { const ms = Number(iv[1].replace(/_/g, '')); if (ms > 0 && ms < 10_000) push('cost.poll-fast', i, l.trim()); }
     if (/new\s+(?:Next)?Response\s*\(\s*[\w.]+\.body\b/.test(l)) push('cost.proxy-body', i, l.trim());
   });
-  if (isRoute && !PERSONAL.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
+  if (isRoute && !PERSONAL.test(text) && !/s-maxage|max-age=[1-9]|revalidate\s*=\s*[1-9]/.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
   if (usesLink) {
     for (const m of text.matchAll(/<Link\b([^>]*)>/g)) {
       if (/\bprefetch\b/.test(m[1]) || /\{\s*\.\.\./.test(m[1])) continue;
@@ -61,7 +62,13 @@ export function scanCost(root) {
   const found = [];
   const rel = f => path.relative(root, f).split(path.sep).join('/');
   const read = f => { try { const st = fs.lstatSync(f); if (!st.isFile() || st.size > 1_500_000) return null; return fs.readFileSync(f, 'utf8'); } catch { return null; } };
-  const files = walk(root, { maxFiles: 20000 });
+  // git 저장소면 git 이 아는 파일만(빌드·내려받은 폴더를 건너뛰고 큰 저장소에서도 빠르게). 아니면 폴더를 훑는다.
+  let files = [];
+  try {
+    const out = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    files = out.split('\0').filter(Boolean).map(f => path.join(root, f));
+  } catch { files = []; }
+  if (!files.length) files = walk(root, { maxFiles: 60000 });
   let codeFiles = 0;
   for (const f of files) {
     const r = rel(f);

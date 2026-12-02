@@ -80,6 +80,7 @@ console.log('\n[서버 사용량] 무늬');
   ok('prefetch 가 있으면 통과', k('src/a.tsx', "import Link from 'next/link';\nexport const A = () => <Link prefetch={false} href=\"/a\">a</Link>;").length === 0);
   ok('몸통 전달', k('src/app/api/d/route.ts', 'return new Response(upstream.body, { headers })').includes('cost.proxy-body'));
   ok('같은 답 매번 새로', k('src/app/api/latest/route.ts', "return Response.json(x, { headers: { 'Cache-Control': 'no-store' } })").includes('cost.no-cache'));
+  ok('보관 헤더가 있으면 통과', k('src/app/api/latest/route.ts', "export const dynamic = 'force-dynamic';\nreturn Response.json(x, { headers: { 'Cache-Control': 'public, s-maxage=60' } })").length === 0);
   ok('로그인 읽는 경로는 통과', k('src/app/api/me/route.ts', "const c = await cookies();\nreturn Response.json(x, { headers: { 'Cache-Control': 'no-store' } })").length === 0);
   ok('시험 파일은 건너뜀', k('tests/a.test.ts', "setInterval(() => { fetch('/api/x') }, 2000)").length === 0);
   const root = project({ 'public/hero.png': Buffer.alloc(600 * 1024), 'public/small.png': Buffer.alloc(10 * 1024), 'package.json': '{"dependencies":{"@supabase/supabase-js":"2"}}', 'wrangler.toml': 'name="x"' });
