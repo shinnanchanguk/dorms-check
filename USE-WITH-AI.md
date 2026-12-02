@@ -5,7 +5,7 @@
 ~~~text
 내 앱 폴더에서 dorms-check 기능 버튼 화면을 띄워줘. dorms-check 의 ai/prompts/menu.md 를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz menu serve
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz menu serve
 
 화면 서버는 백그라운드로 띄우고, menu wait 로 내가 버튼을 누르기를 기다려줘. 내가 '지금 하기'를 누르면 그 기능을 바로 진행하고, 끝나면 menu done 으로 표시한 뒤 다시 기다려줘. 브라우저가 없는 환경이면 menu --text 번호 메뉴로 내 상황을 물어 한두 개를 추천해줘.
 ~~~
@@ -17,7 +17,7 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.ta
 ~~~text
 앱을 만들기 전에 dorms-check 사전 설계로 미리 정할 것을 같이 정해줘. dorms-check 의 ai/prompts/design.md 를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz design --idea "<만들 앱 한 줄 설명>"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz design --idea "<만들 앱 한 줄 설명>"
 
 질문을 한 번에 한두 개씩 쉬운 말로 물어보고, 내가 고른 대로 design decide 로 기록해줘. 다 정하면 .dorms-check/DESIGN.md 의 "만들면서 지킬 것"을 보여 주고, 앞으로 앱을 만들 때 그대로 지켜줘.
 ~~~
@@ -27,7 +27,7 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.ta
 ~~~text
 내 앱의 서버 사용량을 dorms-check 사용량 길잡이로 중요한 것부터 정리해줘. dorms-check 의 ai/prompts/cost.md 를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz cost guide
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz cost guide
 
 내 앱 상황(몇 명이 쓰는지, AI 를 쓰는지, 로그인 방식, 행사 때만 쓰는지)을 하나씩 물어보고, 먼저 할 것부터 한 단계씩 이끌어줘. 열어야 할 화면은 cost open 으로 직접 열어 주고 누를 단추 이름을 그대로 알려줘. 돈을 쓰기 전에는 설계로 줄이기 → 무료 다른 길 → 그래도 안 될 때만 요금제 순서로 안내해줘.
 ~~~
@@ -37,13 +37,13 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.ta
 아래 문장을 사용 중인 AI에 붙여넣고 앱 이름과 공개 주소를 알려주세요.
 
 ~~~text
-내가 만든 앱을 dorms-check로 최소 점검해줘. 앱 폴더에서 다음 명령을 같은 v0.8.0 릴리스로 실행해줘.
+내가 만든 앱을 dorms-check로 최소 점검해줘. 앱 폴더에서 다음 명령을 같은 v0.8.1 릴리스로 실행해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz init --name "<내 앱 이름>" --url "<공개 주소>" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz scan --url "<공개 주소>"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz init --name "<내 앱 이름>" --url "<공개 주소>" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz scan --url "<공개 주소>"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz report
 
 기존 설정이 있으면 내용을 먼저 읽고 임의로 덮어쓰지 마. init은 설정 파일을 만들고 scan은 검사 결과·보고서·이력을 .dorms-check에 저장해도 돼. 앱 소스를 바꾸는 작업이 필요하면 실제 문제와 변경 내용을 먼저 설명해줘.
 
@@ -55,7 +55,7 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.ta
 ~~~text
 내 앱을 dorms-check 심층 점검(audit)으로 정밀하게 봐줘. dorms-check의 ai/prompts/audit.md를 먼저 읽고 그 순서대로 해줘. 처음이면 --profile quick으로 시작해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz audit plan --profile quick
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz audit plan --profile quick
 
 찾는 일과 검증하는 일은 서로 다른 에이전트(또는 새 대화)에게 맡기고, 배포된 서버에 공격 요청은 보내지 마. 실제 회원 계정·운영 DB·유료 API는 쓰지 마. 결과는 확인한 위험, 확인이 더 필요한 것(내가 대시보드에서 직접 볼 곳까지), 권고로 나눠서 쉬운 말로 알려주고, 이번에 못 본 범위도 숨기지 말고 말해줘.
 ~~~
@@ -65,7 +65,7 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.ta
 ~~~text
 내 프로젝트에 AI 보안 하네스를 들이고 싶어. dorms-check의 ai/prompts/harness.md를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz harness
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz harness
 
 먼저 보안을 만들기 전 · 만드는 중 · 만든 뒤로 나눠 한 번 설명해 주고, 하네스 항목은 묶음(점검 봇 · 약속 · 지킴이)마다 선택지로 물어봐. 내가 고른 것만 harness add 로 계획을 먼저 보여 주고, 내가 좋다고 하면 그때 --confirm-apply 로 넣어줘. 컴퓨터 전체 설정은 건드리지 말고 이 프로젝트 안에만 넣어줘.
 ~~~
@@ -77,7 +77,7 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.ta
 ~~~text
 내 앱을 학교 개인정보 자체점검(교육청 공문 붙임2·붙임3) 기준으로 운영 절차까지 봐줘. dorms-check의 ai/prompts/school-ops.md를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz ops
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.1.tar.gz ops
 
 로그인 실패 잠금, 관리자 2단계 인증, 자동 로그아웃, DB 직접 접속 IP 제한·암호화, 접속기록·권한 이력, 내려받기 사유, 오래 안 쓴 계정·키, 요청 횟수 제한, 백업, 사고 대응을 한두 개씩 쉬운 말로 설명해줘. 항목마다 지금 상태, 왜 필요한지, 켜면 생기는 일을 말하고 할지 말지 나한테 물어봐. 강제로 고치지 말고, 내가 고른 대로 ops decide 로 기록해줘. 하기로 한 것도 바꿀 파일과 부작용을 다시 보여 주고 내가 좋다고 하면 그때 해줘. 마지막에 학교 서류 대응표 초안(.dorms-check/SCHOOL-SELFCHECK.md)을 보여줘.
 ~~~

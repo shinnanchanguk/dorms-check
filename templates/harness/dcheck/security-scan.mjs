@@ -93,6 +93,8 @@ head('도름스체크 scan (코드만)');
   // npx 는 빈 임시 폴더에서 띄운다. 이 저장소를 현재 폴더로 띄우면 npm 이 저장소의 .npmrc(script-shell · 프록시 등)를 읽어
   // 남이 준 저장소가 내 컴퓨터에서 명령을 돌릴 수 있다. 점검할 폴더는 DCHECK_ROOT 로 넘긴다.
   const blank = fs.mkdtempSync(path.join(os.tmpdir(), 'dcheck-npx-'));
+  // 빈 package.json 을 둬서 npm 이 위쪽 폴더(공용 임시 폴더)의 설정을 찾아 올라가지 않게 한다.
+  try { fs.chmodSync(blank, 0o700); fs.writeFileSync(path.join(blank, 'package.json'), '{}\n', { flag: 'wx', mode: 0o600 }); } catch { /* 아래에서 실행 실패로 드러난다 */ }
   const r = cli ? run(process.execPath, [cli, ...scanArgs], { timeout: 240000, cwd: blank, env: { ...SAFE_ENV, DCHECK_ROOT: ROOT_REAL } }) : WIN ? { stdout: '' } : run('npx', scanArgs, { timeout: 240000, cwd: blank, env: { ...SAFE_ENV, DCHECK_ROOT: ROOT_REAL } });
   try { fs.rmSync(blank, { recursive: true, force: true }); } catch { /* 빈 폴더 */ }
   let parsed = null;
