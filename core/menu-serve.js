@@ -17,9 +17,25 @@ export const LISTEN_FILE = 'menu-listen.json';
 const MAX_PICKS = 200;
 const STATUSES = new Set(['running', 'done', 'skipped']);
 
+const MAX_N = 999999;
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+// 이번에 떠 있는 serve 가 받은 누름만 믿는다: 번호 범위 · 시각 형식 · 24시간 안. 받아 온 저장소에 심어 둔 줄은 버린다.
+function validPick(p, now = Date.now()) {
+  if (!p || !Number.isInteger(p.n) || p.n < 1 || p.n > MAX_N || typeof p.id !== 'string' || typeof p.at !== 'string' || !ISO.test(p.at)) return false;
+  const t = Date.parse(p.at);
+  return t <= now + 60_000 && now - t < 24 * 3600_000;
+}
+
 export function readPicks(stateDir) {
   const raw = readJsonCapped(path.join(stateDir, PICKS_FILE));
-  return Array.isArray(raw) ? raw.filter(p => p && Number.isInteger(p.n) && typeof p.id === 'string' && typeof p.at === 'string').slice(-MAX_PICKS) : [];
+  const now = Date.now();
+  return Array.isArray(raw) ? raw.filter(p => validPick(p, now)).map(p => ({ n: p.n, id: p.id, at: p.at })).slice(-MAX_PICKS) : [];
+}
+
+// 두 wait 가 같은 누름을 함께 받지 않게: 먼저 잠금 파일을 만든 쪽만 받는다.
+export function claimPick(root, stateDir, n) {
+  const f = path.join(stateDir, `.menu-claim-${n}`);
+  try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); return true; } catch { return false; }
 }
 
 export function readStatus(stateDir) {
@@ -45,7 +61,7 @@ export function nextWaiting(stateDir) {
 export function pickBrief(features, version, pick) {
   const f = features.features.find(x => x.id === pick.id);
   if (!f) return null;
-  return { n: pick.n, id: f.id, name: f.name, at: pick.at, prompt: fillPrompt(f.prompt, runCommandFor(version)) };
+  return { n: pick.n, id: f.id, name: f.name, prompt: fillPrompt(f.prompt, runCommandFor(version)) };
 }
 
 export function touchListen(root, stateDir) {
@@ -66,9 +82,14 @@ export function stateFor(stateDir) {
 // 서버. 돌려주는 값: { server, url, token }. close() 로 끈다.
 export function startMenuServer({ root, stateDir, features, version, appName = '', done = {}, port = 0, idleMinutes = 120, onLog = () => {} }) {
   const token = crypto.randomBytes(24).toString('base64url');
+  // 지난번 기록(또는 받아 온 저장소에 실려 온 기록)은 지우고 새로 시작한다.
+  safeWrite(root, path.join(stateDir, PICKS_FILE), '[]\n');
+  safeWrite(root, path.join(stateDir, STATUS_FILE), '{}\n');
+  try { for (const f of fs.readdirSync(stateDir)) if (/^\.menu-claim-\d+$/.test(f)) fs.unlinkSync(path.join(stateDir, f)); } catch { /* 없음 */ }
   const ids = new Set(features.features.map(f => f.id));
   let actualPort = port;
   let lastHit = Date.now();
+  const started = Date.now();
   const html = () => renderMenuHtml({ features, version, done, appName, serve: true });
   const send = (res, code, body, type = 'application/json; charset=utf-8') => {
     res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
@@ -79,7 +100,8 @@ export function startMenuServer({ root, stateDir, features, version, appName = '
   const server = http.createServer((req, res) => {
     lastHit = Date.now();
     if (!okHost(String(req.headers.host || ''))) return send(res, 421, { ok: false });
-    const u = new URL(req.url, 'http://x');
+    let u;
+    try { u = new URL(req.url, 'http://x'); } catch { return send(res, 400, { ok: false }); }
     if (req.method === 'GET' && u.pathname === '/') return send(res, 200, html(), 'text/html; charset=utf-8');
     if (!okToken(req)) return send(res, 403, { ok: false, reason: '화면 주소를 다시 열어 주세요(dcheck menu serve 가 알려 준 주소).' });
     const origin = req.headers.origin;
@@ -93,18 +115,23 @@ export function startMenuServer({ root, stateDir, features, version, appName = '
         let id = '';
         try { id = String(JSON.parse(body).id || ''); } catch { /* 아래에서 거절 */ }
         if (!ids.has(id)) return send(res, 400, { ok: false, reason: '없는 기능이에요.' });
-        const picks = readPicks(stateDir);
-        const n = (picks.at(-1)?.n || 0) + 1;
-        picks.push({ n, id, at: new Date().toISOString() });
-        safeWrite(root, path.join(stateDir, PICKS_FILE), JSON.stringify(picks.slice(-MAX_PICKS), null, 2) + '\n');
-        onLog(`눌림: ${n}. ${id}`);
-        send(res, 200, { ok: true, n, ...stateFor(stateDir) });
+        try {
+          const picks = readPicks(stateDir);
+          const n = (picks.at(-1)?.n || 0) + 1;
+          if (n > MAX_N) return send(res, 409, { ok: false, reason: '화면 서버를 다시 띄워 주세요.' });
+          picks.push({ n, id, at: new Date().toISOString() });
+          safeWrite(root, path.join(stateDir, PICKS_FILE), JSON.stringify(picks.slice(-MAX_PICKS), null, 2) + '\n');
+          onLog(`눌림: ${n}. ${id}`);
+          send(res, 200, { ok: true, n, ...stateFor(stateDir) });
+        } catch { send(res, 500, { ok: false }); }
       });
       return;
     }
     send(res, 404, { ok: false });
   });
-  const idle = setInterval(() => { if (Date.now() - lastHit > idleMinutes * 60_000) { onLog(`${idleMinutes}분 동안 쓰지 않아 화면 서버를 껐어요.`); server.close(); clearInterval(idle); } }, 30_000);
+  // 화면 탭이 열려 있어도, AI 세션이 기다리러 오지 않은 지 오래면 끈다(세션이 끝난 뒤 서버가 남지 않게).
+  const lastListen = () => { const t = Date.parse((readJsonCapped(path.join(stateDir, LISTEN_FILE)) || {}).at || ''); return Number.isFinite(t) ? t : 0; };
+  const idle = setInterval(() => { if (Date.now() - Math.max(lastListen(), started) > idleMinutes * 60_000 || Date.now() - lastHit > idleMinutes * 60_000) { onLog(`${idleMinutes}분 동안 쓰지 않아 화면 서버를 껐어요.`); server.close(); clearInterval(idle); } }, 30_000);
   idle.unref();
   return new Promise((resolve, reject) => {
     server.once('error', reject);

@@ -37,7 +37,7 @@ import { scanCost, detectHosts, estimateMonthly, ESTIMATE_LIMITS, measureBuild, 
 import { COST_TOOLS } from '../catalog/cost.js';
 import { readGuideAnswers, mergeGuideAnswers, guideSignals, collectGuideFiles, buildGuideContext, rankGuide, missingQuestions, guideOpenTargets, renderGuideMd, GUIDE_ANSWERS_FILE } from '../core/cost-guide.js';
 import { GUIDE_LADDER } from '../catalog/cost-guide.js';
-import { startMenuServer, nextWaiting, pickBrief, setStatus, touchListen, readPicks, stateFor } from '../core/menu-serve.js';
+import { startMenuServer, nextWaiting, pickBrief, setStatus, touchListen, readPicks, stateFor, claimPick } from '../core/menu-serve.js';
 import { loadFeatures, featureProgress, renderMenuHtml, textMenu } from '../core/menu.js';
 import { spawn } from 'node:child_process';
 
@@ -928,6 +928,7 @@ function runDesignCmd() {
 function runCostCmd() {
   const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'scan';
   const json = flag('json');
+  if (sub === 'open') { runCostOpen(json); return; }
   if (!stateDirIsSafe()) { outputMachineResult({ ok: false, code: 'UNSAFE_STATE_DIR', exitCode: 2, reason: t('cli.unsafeStateDir') }, { json }); return; }
   const decisions = readCostDecisions(STATE_DIR);
   if (sub === 'decide') {
@@ -1081,6 +1082,7 @@ async function runMenuWait(features, json) {
     touchListen(root, STATE_DIR);
     const pick = nextWaiting(STATE_DIR);
     if (pick) {
+      if (!claimPick(root, STATE_DIR, pick.n)) { await new Promise(r => setTimeout(r, 300)); continue; }
       const brief = pickBrief(features, PKG.version, pick);
       setStatus(root, STATE_DIR, pick.n, brief ? 'running' : 'skipped');
       if (!brief) continue;
