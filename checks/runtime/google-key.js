@@ -44,7 +44,7 @@ export async function googleKeyProbe(rawUrl, opts = {}) {
   if (open) {
     status = 'fail';
     observed = '공개 화면에 든 구글 키로 누구나 Gemini(생성형 AI) API를 쓸 수 있는 것을 확인했습니다. 다른 사람이 이 키로 요금·사용량을 쓸 수 있습니다.';
-  } else if (unverified || untested) {
+  } else if (unverified || untested || bundle.incomplete) {
     status = 'unknown';
     observed = '공개 화면의 구글 키가 AI API에 열려 있는지 확인하지 못했습니다.';
   } else {
@@ -52,7 +52,7 @@ export async function googleKeyProbe(rawUrl, opts = {}) {
     observed = '공개 화면의 구글 키는 생성형 AI API에 쓸 수 없게 막혀 있습니다(Firebase·지도용 공개 키는 정상입니다).';
   }
   return [{ id: ID, status, observed,
-    evidence: { keysFound: keys.length, keysTested: Math.min(keys.length, MAX_KEYS), open, closed, unverified,
+    evidence: { keysFound: keys.length, keysTested: Math.min(keys.length, MAX_KEYS), open, closed, unverified, incomplete: bundle.incomplete,
       confirmedSensitiveExposure: open > 0, kind: open ? 'open-ai-api-key' : undefined,
       method: '공개 키로 모델 목록 1회 조회(읽기 전용, 생성 요청 없음)' } }];
 }
