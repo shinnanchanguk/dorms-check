@@ -1,7 +1,7 @@
 {
   "name": "dorms-check",
-  "version": "0.5.5",
-  "description": "교사가 만든 앱을 보안·에듀집·지식재산권 세 축으로 점검하고, 요청하면 찾는 사람과 검증하는 사람을 나눈 심층 보안 점검을 이끌며, 에듀집 제출 자료와 승인 뒤 학교 내부 기안·학운위 HWPX 문서를 만드는 코치. 외부 제출은 하지 않는다.",
+  "version": "0.6.0",
+  "description": "교사가 만든 앱을 만들기 전 사전 설계부터 서버 사용량, 보안·에듀집·지식재산권 점검까지 돕고, 요청하면 찾는 사람과 검증하는 사람을 나눈 심층 보안 점검을 이끌며, 에듀집 제출 자료와 승인 뒤 학교 내부 기안·학운위 HWPX 문서를 만드는 코치. 외부 제출은 하지 않는다.",
   "type": "module",
   "bin": {
     "dcheck": "bin/dcheck.js"
@@ -13,7 +13,7 @@
   },
   "scripts": {
     "assets:internal-approval": "node scripts/generate-internal-approval-template.mjs",
-    "selftest": "node verify/self-test.js && node verify/minimum-test.js && node verify/legacy-hooks-test.js && node verify/pem-regression-test.js && node verify/school-selfcheck.test.js && node verify/school-ops.test.js && node verify/audit-test.js && node verify/provenance-test.js && node verify/provenance-fix-test.js && node verify/review-052-test.js && node verify/review-053-followup-test.js",
+    "selftest": "node verify/self-test.js && node verify/minimum-test.js && node verify/legacy-hooks-test.js && node verify/pem-regression-test.js && node verify/school-selfcheck.test.js && node verify/school-ops.test.js && node verify/audit-test.js && node verify/provenance-test.js && node verify/provenance-fix-test.js && node verify/review-052-test.js && node verify/review-053-followup-test.js && node verify/design-cost-test.js",
     "scan": "node bin/dcheck.js scan",
     "test:legacy-hooks": "node verify/legacy-hooks-test.js"
   },

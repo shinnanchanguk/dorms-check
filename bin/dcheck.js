@@ -31,6 +31,12 @@ import { planRun, resolveRunDir, huntPrompt, verifierPrompt, criticPrompt, merge
 import { SEVERITY_LABEL } from '../audit/findings.js';
 import { opsCodeSignals, buildOpsState, readOpsDecisions, makeDecision, sheetRows, renderOpsMd, renderSelfcheckMd, OPS_DECISIONS_FILE } from '../core/school-ops.js';
 import { detectSupabaseRef, readSupabaseConfig, mapSupabaseConfig } from '../checks/runtime/supabase-config.js';
+import { buildDesignState, readDesignDecisions, makeDesignDecision, designSignals, designDrift, renderDesignMd, DESIGN_DECISIONS_FILE } from '../core/design.js';
+import { DESIGN_GROUPS } from '../catalog/design.js';
+import { scanCost, detectHosts, estimateMonthly, measureBuild, readCostDecisions, makeCostDecision, buildCostState, renderCostMd, COST_DECISIONS_FILE } from '../core/cost.js';
+import { COST_TOOLS } from '../catalog/cost.js';
+import { loadFeatures, featureProgress, renderMenuHtml, textMenu } from '../core/menu.js';
+import { spawn } from 'node:child_process';
 
 const root = process.cwd();
 const [, , cmd, ...args] = process.argv;
@@ -48,7 +54,20 @@ function honesty() {
 }
 
 function help() {
-  log.title('dorms-check ' + PKG.version + ' · 교사 앱 최소 점검');
+  log.title('dorms-check ' + PKG.version + ' · 만들기 전부터 올린 뒤까지 돕는 교사 앱 코치');
+  log.plain('  처음이면: dcheck menu 로 단계별 기능 메뉴를 브라우저에서 열어 보세요(--text 는 터미널 번호 메뉴).');
+  log.plain('');
+  log.plain('  만들기 전');
+  log.plain('  dcheck design [--idea "<앱 한 줄 설명>"]    사전 설계: 데이터·로그인·서버 사용량·학교 도입을 미리 정하기');
+  log.plain('  dcheck design decide --id <항목> --choice <값> [--reason "<이유>"]');
+  log.plain('  만드는 중');
+  log.plain('  dcheck cost                                서버 사용량: 요금을 헛쓰는 코드 무늬 찾기');
+  log.plain('  dcheck cost estimate --users <명> [--interval <초>]   한 달 요청 어림셈');
+  log.plain('  dcheck cost guard                          비용 한도·알림 켜는 곳(Vercel·Supabase·Cloudflare·Netlify)');
+  log.plain('  dcheck cost tools [--run size|knip]        오픈소스 도구 소개·실행');
+  log.plain('  dcheck cost decide --id <항목> --choice do|skip|later|done [--reason "<이유>"]');
+  log.plain('');
+  log.plain('  올리기 전 · 학교에서 쓰기 · 올린 뒤');
   log.plain('  dcheck detect                              프로젝트 구성 확인');
   log.plain('  dcheck init --name <앱> --url <주소>         점검 설정 생성');
   log.plain('  dcheck scan --url <주소> [--json]           공개 응답·로컬 코드 검사와 결과 저장');
@@ -201,6 +220,11 @@ async function runScan() {
   }
   printSummary({ trackResults, results, config });
   log.plain(color.dim('  리포트: .dorms-check/REPORT.md'));
+  const designDecisions = readDesignDecisions(STATE_DIR);
+  if (Object.keys(designDecisions).length) {
+    const drift = designDrift(designDecisions, designSignals(root));
+    if (drift.length) log.plain(color.dim(`  사전 설계와 다른 곳 ${drift.length}곳이 보여요. dcheck design 으로 확인하세요(권고, 마크 조건 아님).`));
+  }
   log.plain(color.dim('  미확인은 실패도 통과도 아닙니다. 필요한 근거가 있으면 judge로 추가할 수 있습니다.'));
   honesty();
 }
@@ -851,6 +875,140 @@ async function runOpsCmd() {
   log.plain(color.dim('  이 안내는 점검 마크 조건이 아니고 앱 소스를 바꾸지 않아요.'));
 }
 
+function numOpt(name, d) { const v = Number(opt(name, '')); return Number.isFinite(v) && opt(name, '') !== '' ? v : d; }
+
+function runDesignCmd() {
+  const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'list';
+  const json = flag('json');
+  if (!stateDirIsSafe()) { outputMachineResult({ ok: false, code: 'UNSAFE_STATE_DIR', exitCode: 2, reason: t('cli.unsafeStateDir') }, { json }); return; }
+  const decisions = readDesignDecisions(STATE_DIR);
+  if (sub === 'decide') {
+    const id = opt('id', '');
+    const made = makeDesignDecision({ id, choice: opt('choice', ''), reason: opt('reason', '') });
+    if (!made.ok) { outputMachineResult({ ok: false, code: 'INVALID_DECISION', exitCode: 1, reason: made.reason }, { json }); return; }
+    decisions[id] = made.value;
+    safeWrite(root, path.join(STATE_DIR, DESIGN_DECISIONS_FILE), JSON.stringify(decisions, null, 2) + '\n');
+  } else if (!['list', 'report'].includes(sub)) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck design [list|decide|report]' }, { json }); return; }
+  const ideaFile = path.join(STATE_DIR, 'design-idea.txt');
+  const ideaArg = opt('idea', '');
+  if (ideaArg) safeWrite(root, ideaFile, ideaArg.replace(/[\u0000-\u001F\u007F]+/g, ' ').slice(0, 300) + '\n');
+  let appIdea = '';
+  try { appIdea = readFileSync(ideaFile, 'utf8').trim(); } catch { /* 없음 */ }
+  const items = buildDesignState({ decisions });
+  const drift = designDrift(decisions, designSignals(root));
+  safeWrite(root, path.join(STATE_DIR, 'DESIGN.md'), renderDesignMd(items, { drift, appIdea }));
+  if (sub === 'decide') { outputMachineResult({ ok: true, id: opt('id', ''), ...decisions[opt('id', '')] }, { json, success: `기록했어요: ${opt('id', '')} → ${items.find(i => i.id === opt('id', ''))?.decision?.label}. .dorms-check/DESIGN.md 를 다시 만들었어요.` }); return; }
+  if (json) { console.log(JSON.stringify({ ok: true, command: 'design', appIdea, items: items.map(i => ({ id: i.id, group: i.group, title: i.title, why: i.why, ask: i.ask, choices: Object.fromEntries(Object.entries(i.choices).map(([k, c]) => [k, c.label])), decision: i.decision && { choice: i.decision.choice, label: i.decision.label, keep: i.decision.keep } })), drift }, null, 2)); return; }
+  log.title('사전 설계(강제 아님, 하나씩 골라요)');
+  if (appIdea) log.plain('  앱: ' + appIdea);
+  for (const g of DESIGN_GROUPS) {
+    log.plain(`  [${g.name}]`);
+    for (const i of items.filter(x => x.group === g.id)) {
+      log.plain(`    ${i.decision ? '정함' : '아직'} · ${i.title} ${color.dim('(' + i.id + ')')}${i.decision ? ' → ' + i.decision.label : ''}`);
+      if (!i.decision) log.plain(color.dim(`        ${i.ask}  고르기: ${Object.entries(i.choices).map(([k, c]) => k + '=' + c.label).join(' · ')}`));
+    }
+  }
+  if (drift.length) { log.plain('  설계와 다른 곳(코드에서 찾음, 권고):'); for (const d of drift) log.plain('    - ' + d.note); }
+  log.plain(color.dim('  결정표·만들면서 지킬 것: .dorms-check/DESIGN.md'));
+  log.plain(color.dim('  결정 기록: dcheck design decide --id <항목> --choice <값> [--reason "<이유>"]'));
+  log.plain(color.dim('  이 안내는 점검 마크 조건이 아니고 앱 소스를 바꾸지 않아요.'));
+}
+
+function runCostCmd() {
+  const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'scan';
+  const json = flag('json');
+  if (!stateDirIsSafe()) { outputMachineResult({ ok: false, code: 'UNSAFE_STATE_DIR', exitCode: 2, reason: t('cli.unsafeStateDir') }, { json }); return; }
+  const decisions = readCostDecisions(STATE_DIR);
+  if (sub === 'decide') {
+    const id = opt('id', '');
+    const made = makeCostDecision({ id, choice: opt('choice', ''), reason: opt('reason', '') });
+    if (!made.ok) { outputMachineResult({ ok: false, code: 'INVALID_DECISION', exitCode: 1, reason: made.reason }, { json }); return; }
+    decisions[id] = made.value;
+    safeWrite(root, path.join(STATE_DIR, COST_DECISIONS_FILE), JSON.stringify(decisions, null, 2) + '\n');
+    outputMachineResult({ ok: true, id, ...made.value }, { json, success: `기록했어요: ${id} → ${made.value.choice}. dcheck cost 로 COST.md 를 다시 만드세요.` });
+    return;
+  }
+  if (!['scan', 'estimate', 'guard', 'tools'].includes(sub)) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck cost [scan|estimate|guard|tools|decide]' }, { json }); return; }
+  const hosts = detectHosts(root);
+  if (sub === 'tools') {
+    const which = opt('run', '');
+    if (!which) {
+      if (json) { console.log(JSON.stringify({ ok: true, command: 'cost tools', tools: COST_TOOLS }, null, 2)); return; }
+      log.title('함께 쓰면 좋은 오픈소스 도구');
+      for (const tool of COST_TOOLS) { log.plain(`  ${tool.name} (${tool.license}) : ${tool.what}`); log.plain(color.dim('      ' + tool.run)); }
+      return;
+    }
+    if (which === 'size') {
+      const build = measureBuild(root);
+      if (json) { console.log(JSON.stringify({ ok: true, command: 'cost tools size', build }, null, 2)); return; }
+      log.title('첫 화면 파일 크기(압축 기준)');
+      if (!build.count) { log.plain('  빌드한 폴더(dist · .next · out · build)를 찾지 못했어요. 먼저 빌드해 주세요.'); return; }
+      log.plain(`  ${build.dirs.join(', ')} · 파일 ${build.count}개 · 합계 ${Math.round(build.total / 1024)}KB`);
+      for (const r of build.top) log.plain(`    ${String(Math.round(r.gzip / 1024)).padStart(5)}KB  ${r.file}`);
+      log.plain(color.dim('  상한을 정해 두려면 size-limit 을 쓰세요(dcheck cost tools 참고).'));
+      return;
+    }
+    if (which === 'knip') {
+      log.plain('  knip 을 내려받아 실행해요(처음 한 번). 앱 소스는 바꾸지 않아요.');
+      const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['-y', 'knip@5', '--no-progress', '--no-exit-code'], { cwd: root, stdio: 'inherit' });
+      child.on('exit', code => { process.exitCode = code || 0; });
+      return;
+    }
+    outputMachineResult({ ok: false, code: 'UNKNOWN_TOOL', exitCode: 2, reason: '--run 은 size 또는 knip' }, { json });
+    return;
+  }
+  const scan = scanCost(root);
+  const state = buildCostState({ scan, hosts, decisions });
+  const estimate = sub === 'estimate' ? estimateMonthly({ users: numOpt('users', 30), views: numOpt('views', 3), perView: numOpt('per-view', 5), minutes: numOpt('minutes', 40), intervalSec: numOpt('interval', 0), days: numOpt('days', 20) }) : null;
+  safeWrite(root, path.join(STATE_DIR, 'COST.md'), renderCostMd(state, { estimate }));
+  if (json) { console.log(JSON.stringify({ ok: true, command: 'cost ' + sub, hosts, codeFiles: state.codeFiles, patterns: state.patterns.map(p => ({ id: p.id, title: p.title, hits: p.hits, decision: p.decision })), guards: state.guards.map(g => ({ id: g.id, name: g.name, steps: g.steps, docs: g.docs, checked: g.checked })), estimate }, null, 2)); return; }
+  if (sub === 'estimate') {
+    const e = estimate;
+    log.title('한 달 요청 어림셈');
+    log.plain(`  화면 열기 ${e.viewRequests.toLocaleString('ko-KR')}번 + 주기 조회 ${e.pollRequests.toLocaleString('ko-KR')}번 = 약 ${e.total.toLocaleString('ko-KR')}번`);
+    log.plain(e.over ? '  100만 번을 넘어요. 주기 조회 간격을 늘리거나 같은 답은 보관하는 쪽을 먼저 봐요.' : '  100만 번 아래예요. 지금 설계로 무료·기본 요금 안에 들 가능성이 높아요.');
+    log.plain(color.dim('  대략이에요. 실제 요금은 각 서비스의 사용량 화면이 정답이에요.'));
+    return;
+  }
+  if (sub === 'guard') {
+    log.title('비용 한도·알림 켜기');
+    if (!state.guards.length) log.plain('  배포하는 곳을 찾지 못했어요. Vercel·Supabase·Cloudflare·Netlify 중 쓰는 곳을 AI 에게 알려 주세요. 안내는 .dorms-check/COST.md 에 있어요.');
+    for (const g of state.guards) { log.plain(`  ${g.name}`); g.steps.forEach((st, i) => log.plain(`    ${i + 1}. ${st}`)); log.plain(color.dim(`    공식 문서: ${g.docs} (확인한 날 ${g.checked})`)); }
+    return;
+  }
+  const hit = state.patterns.filter(p => p.hits.length);
+  log.title('서버 사용량 점검(강제 아님)');
+  log.plain(`  코드 파일 ${state.codeFiles}개 · 배포하는 곳(짐작) ${hosts.join(', ') || '찾지 못함'}`);
+  if (!hit.length) log.plain('  요금을 헛쓰는 무늬를 찾지 못했어요.');
+  for (const p of hit) {
+    log.plain(`  [${p.hits.length}곳] ${p.title} ${color.dim('(' + p.id + ')')}${p.decision ? ' · 결정: ' + p.decision.label : ''}`);
+    for (const h of p.hits.slice(0, 3)) log.plain(color.dim(`      ${h.file}${h.line ? ':' + h.line : ''}`));
+  }
+  log.plain(color.dim('  자세한 설명·고치는 법·비용 한도 켜기: .dorms-check/COST.md'));
+  log.plain(color.dim('  일부러 둔 자리는 그 줄 가까이에 cost-ok: <이유> 주석을 달면 빠져요.'));
+}
+
+function runMenu() {
+  const json = flag('json');
+  if (!stateDirIsSafe()) { outputMachineResult({ ok: false, code: 'UNSAFE_STATE_DIR', exitCode: 2, reason: t('cli.unsafeStateDir') }, { json }); return; }
+  const features = loadFeatures();
+  const done = featureProgress(STATE_DIR);
+  if (json) { console.log(JSON.stringify({ ok: true, command: 'menu', version: PKG.version, stages: features.stages, features: features.features.map(f => ({ id: f.id, name: f.name, stage: f.stage, when: f.when, minutes: f.minutes, done: !!done[f.id] })) }, null, 2)); return; }
+  if (flag('text')) {
+    log.title('도름스체크 기능 메뉴(번호를 골라 AI 에게 말해 주세요)');
+    for (const l of textMenu(features, done)) log.plain('  ' + l);
+    return;
+  }
+  const cfg = loadConfig(root);
+  const file = path.join(STATE_DIR, 'menu.html');
+  safeWrite(root, file, renderMenuHtml({ features, version: PKG.version, done, appName: cfg.app?.name || '' }));
+  log.ok('기능 메뉴를 만들었어요: .dorms-check/menu.html');
+  if (flag('no-open')) return;
+  const opener = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', file]] : ['xdg-open', [file]];
+  try { const c = spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }); c.on('error', () => log.plain('  브라우저를 열지 못했어요. 위 파일을 직접 열어 주세요.')); c.unref(); }
+  catch { log.plain('  브라우저를 열지 못했어요. 위 파일을 직접 열어 주세요.'); }
+}
+
 function removedFeature() {
   const removedOptions = new Set(['--strict', '--git-sha', '--vercel-deployment', '--require-canonical-git-source', '--provider', '--security-only', '--receipt', '--receipt-file']);
   const option = [cmd, ...args].find(value => typeof value === 'string' && removedOptions.has(value.split('=')[0]));
@@ -901,6 +1059,9 @@ async function main() {
     case 'edzip': await runEdzipCmd(); break;
     case 'audit': await runAuditCmd(); break;
     case 'ops': await runOpsCmd(); break;
+    case 'design': runDesignCmd(); break;
+    case 'cost': runCostCmd(); break;
+    case 'menu': runMenu(); break;
     case 'hooks': runHooksCmd(); break;
     case 'verify': await runVerify(); break;
     case 'status': runStatus(); break;

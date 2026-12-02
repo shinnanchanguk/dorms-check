@@ -1,0 +1,183 @@
+// 서버 사용량(dcheck cost): 요금을 헛쓰는 코드 무늬 찾기 · 한 달 요청 어림셈 · 비용 한도 켜는 곳 · 오픈소스 도구.
+// 읽기 전용이고 네트워크를 쓰지 않는다(knip 실행만 선생님이 --run 으로 고를 때 npx 로 받는다).
+// 무늬 판정은 ~/.claude/scripts/cost-audit.mjs(도름스 운영 하네스)에서 옮겼다. 고치면 두 곳을 함께 맞춘다.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES } from '../catalog/cost.js';
+import { walk, readJsonSafe } from './util.js';
+import { cleanReason } from './school-ops.js';
+
+export const COST_DECISIONS_FILE = 'cost-decisions.json';
+const CODE = /\.(jsx?|tsx?|mjs|cjs|vue|svelte|astro)$/i;
+const SKIP = /(^|\/)(node_modules|\.next[^/]*|dist|build|out|coverage|vendor|public|tests?|__tests__|e2e|scripts|docs|\.claude|\.dorms-check|\.git)\//;
+const STOPS = /visibilityState|document\.hidden|visibilitychange|useVisiblePolling|usePageVisible|pageVisible/;
+const CALLS = /\bfetch\s*\(|\.from\s*\(\s*['"`]|\.rpc\s*\(|\brefetch\s*\(|axios\./;
+const PERSONAL = /cookie|headers\s*\(|\buser\b|\bviewer\b|session|\bauth|token|supabase|\badmin|secret|signature|request\.(json|formData|text)\s*\(|export\s+(async\s+)?function\s+(POST|PUT|PATCH|DELETE)\b|export\s+const\s+(POST|PUT|PATCH|DELETE)\b/i;
+const POLLS = /\bfetch\s*\(|\.rpc\s*\(|\.from\s*\(|\b(load|reload|refresh|refetch|read|poll|sync|pull|check|update|tick|beat|ping)\w*\s*\(/i;
+const IMG = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i;
+const BIG_IMAGE = 500 * 1024;
+
+export function allowed(lines, index) {
+  for (let i = Math.max(0, index - 2); i <= index; i++) if (/cost-ok/.test(lines[i] ?? '')) return true;
+  return false;
+}
+
+// 파일 하나에서 무늬를 찾는다. file 은 저장소 기준 상대 경로(슬래시).
+export function scanCostFile(file, text) {
+  const out = [], lines = text.split('\n');
+  const push = (id, index, note) => { if (!allowed(lines, index)) out.push({ id, file, line: index + 1, note: cleanReason(note).slice(0, 90) }); };
+  const base = path.basename(file);
+  if (base === 'vercel.json') {
+    lines.forEach((l, i) => { const m = l.match(/"schedule"\s*:\s*"([^"]+)"/); if (!m) return; const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/[1-4]$/.test(minute)) push('cost.cron-frequent', i, m[1]); });
+    return out;
+  }
+  if (/\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
+    lines.forEach((l, i) => { const m = l.match(/cron:\s*['"]([^'"]+)['"]/); if (!m) return; const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/([1-9]|1[0-4])$/.test(minute)) push('cost.cron-frequent', i, m[1]); });
+    return out;
+  }
+  if (!CODE.test(file) || SKIP.test(file)) return out;
+  const callsServer = CALLS.test(text), stops = STOPS.test(text);
+  const usesLink = /from\s+['"]next\/link['"]/.test(text);
+  const isRoute = /\/(route|\+server)\.[jt]s$/.test(file) || /(^|\/)api\//.test(file);
+  lines.forEach((l, i) => {
+    if (/\bsetInterval\s*\(/.test(l) && callsServer && !stops && POLLS.test(lines.slice(i, i + 4).join('\n').replace(/setInterval\s*\(/, '')) && !/set(Now|Tick|Time|Clock|Elapsed|Seconds|Remaining)\s*\(/.test(lines.slice(i, i + 2).join(' '))) push('cost.poll-no-stop', i, l.trim());
+    if (/refreshWhenHidden\s*:\s*true|refetchIntervalInBackground\s*:\s*true/.test(l)) push('cost.poll-hidden', i, l.trim());
+    const iv = l.match(/(?:refreshInterval|refetchInterval|pollInterval)\s*[:=]\s*(\d[\d_]*)/);
+    if (iv) { const ms = Number(iv[1].replace(/_/g, '')); if (ms > 0 && ms < 10_000) push('cost.poll-fast', i, l.trim()); }
+    if (/new\s+(?:Next)?Response\s*\(\s*[\w.]+\.body\b/.test(l)) push('cost.proxy-body', i, l.trim());
+  });
+  if (isRoute && !PERSONAL.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
+  if (usesLink) {
+    for (const m of text.matchAll(/<Link\b([^>]*)>/g)) {
+      if (/\bprefetch\b/.test(m[1]) || /\{\s*\.\.\./.test(m[1])) continue;
+      push('cost.link-prefetch', text.slice(0, m.index).split('\n').length - 1, m[0].replace(/\s+/g, ' '));
+    }
+  }
+  return out;
+}
+
+export function scanCost(root) {
+  const found = [];
+  const rel = f => path.relative(root, f).split(path.sep).join('/');
+  const read = f => { try { const st = fs.lstatSync(f); if (!st.isFile() || st.size > 1_500_000) return null; return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  const files = walk(root, { maxFiles: 20000 });
+  let codeFiles = 0;
+  for (const f of files) {
+    const r = rel(f);
+    if (IMG.test(r) && /(^|\/)(public|static|assets|src)\//.test(r) && !/(^|\/)(node_modules|\.next|dist|build|out)\//.test(r)) {
+      try { const size = fs.statSync(f).size; if (size > BIG_IMAGE) found.push({ id: 'cost.big-image', file: r, line: 0, note: `${Math.round(size / 1024)}KB` }); } catch { /* 건너뜀 */ }
+      continue;
+    }
+    if (!(path.basename(r) === 'vercel.json' || /\.github\/workflows\//.test(r) || (CODE.test(r) && !SKIP.test(r)))) continue;
+    const text = read(f); if (text == null) continue;
+    codeFiles++;
+    found.push(...scanCostFile(r, text));
+  }
+  return { found, codeFiles };
+}
+
+// 배포하는 곳 짐작(설정 파일·패키지 기준).
+export function detectHosts(root) {
+  const pkg = readJsonSafe(path.join(root, 'package.json')) || {};
+  const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+  const has = f => fs.existsSync(path.join(root, f));
+  const hosts = new Set();
+  if (has('vercel.json') || has('.vercel') || deps.next) hosts.add('vercel');
+  if (has('supabase') || deps['@supabase/supabase-js'] || deps['@supabase/ssr']) hosts.add('supabase');
+  if (has('wrangler.toml') || has('wrangler.json') || has('wrangler.jsonc') || deps.wrangler) hosts.add('cloudflare');
+  if (has('netlify.toml') || has('.netlify')) hosts.add('netlify');
+  return [...hosts];
+}
+
+// 한 달 요청 어림셈: 동시 사용자 × (열어 두는 분 ÷ 간격 분) × 화면당 요청 × 하루 × 날 수.
+export function estimateMonthly({ users = 30, minutes = 40, intervalSec = 0, perView = 5, views = 3, days = 20 } = {}) {
+  const n = v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
+  const u = n(users), m = n(minutes), iv = n(intervalSec), pv = n(perView), vw = n(views), d = n(days);
+  const viewRequests = u * vw * pv * d;
+  const pollRequests = iv > 0 ? u * Math.floor((m * 60) / iv) * d : 0;
+  const total = viewRequests + pollRequests;
+  return { inputs: { users: u, minutes: m, intervalSec: iv, perView: pv, views: vw, days: d }, viewRequests, pollRequests, total, over: total > COST_BENCHMARK.monthlyRequestsWarn };
+}
+
+// 빌드 결과 크기(압축 기준). 다운로드 없음.
+export function measureBuild(root) {
+  const dirs = ['.next/static', 'dist', 'out', 'build'].map(d => path.join(root, d)).filter(d => fs.existsSync(d));
+  const rows = [];
+  for (const d of dirs) for (const f of walk(d, { exts: ['.js', '.css', '.mjs'], ignore: new Set(['node_modules', 'cache']), maxFiles: 5000 })) {
+    try { const buf = fs.readFileSync(f); rows.push({ file: path.relative(root, f).split(path.sep).join('/'), raw: buf.length, gzip: zlib.gzipSync(buf).length }); } catch { /* 건너뜀 */ }
+  }
+  rows.sort((a, b) => b.gzip - a.gzip);
+  return { dirs: dirs.map(d => path.relative(root, d)), total: rows.reduce((s, r) => s + r.gzip, 0), top: rows.slice(0, 15), count: rows.length };
+}
+
+export function readCostDecisions(stateDir) {
+  const j = readJsonSafe(path.join(stateDir, COST_DECISIONS_FILE));
+  return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+}
+
+const DECIDABLE = new Set([...COST_PATTERNS.map(p => p.id), ...COST_GUARDS.map(g => g.id)]);
+export function makeCostDecision({ id, choice, reason }) {
+  if (!DECIDABLE.has(id)) return { ok: false, reason: `알 수 없는 항목: ${cleanReason(id)} (dcheck cost 로 목록 확인)` };
+  if (!Object.hasOwn(COST_CHOICES, choice)) return { ok: false, reason: `--choice 는 ${Object.keys(COST_CHOICES).join('|')} 중 하나` };
+  const r = cleanReason(reason);
+  if (choice === 'skip' && r.length < 4) return { ok: false, reason: '그대로 두기로 할 때는 이유(--reason)를 적어 주세요.' };
+  return { ok: true, value: { choice, reason: r, at: new Date().toISOString() } };
+}
+function validDecision(d) {
+  if (!d || typeof d !== 'object' || !Object.hasOwn(COST_CHOICES, d.choice)) return null;
+  const reason = typeof d.reason === 'string' ? cleanReason(d.reason) : '';
+  if (d.choice === 'skip' && reason.length < 4) return null;
+  return { choice: d.choice, reason, label: COST_CHOICES[d.choice] };
+}
+
+export function buildCostState({ scan, hosts = [], decisions = {} }) {
+  const byId = new Map();
+  for (const h of scan.found) byId.set(h.id, [...(byId.get(h.id) || []), h]);
+  const patterns = COST_PATTERNS.map(p => ({ ...p, hits: byId.get(p.id) || [], decision: validDecision(decisions[p.id]) }));
+  const guards = COST_GUARDS.filter(g => hosts.includes(g.host)).map(g => ({ ...g, decision: validDecision(decisions[g.id]) }));
+  return { patterns, guards, hosts, codeFiles: scan.codeFiles };
+}
+
+const esc = t => cleanReason(t).replace(/\|/g, '\\|');
+
+export function renderCostMd(state, { estimate = null, build = null } = {}) {
+  const hit = state.patterns.filter(p => p.hits.length);
+  const L = ['# 서버 사용량 점검', '',
+    '요금을 헛쓰는 설계를 코드에서 찾고, 비용 한도를 켜는 곳을 정리했어요. 점검 마크 조건이 아니고 강제 항목도 아니에요. 일부러 그렇게 둔 자리는 그 줄 가까이에 `cost-ok: <이유>` 주석을 달면 다음부터 빼요.', '',
+    `- 살펴본 코드 파일: ${state.codeFiles}개`, `- 걸린 무늬: ${hit.length} / ${state.patterns.length}`,
+    `- 배포하는 곳(짐작): ${state.hosts.length ? state.hosts.join(', ') : '찾지 못함'}`,
+    '- 결정 기록: `dcheck cost decide --id <항목> --choice do|skip|later|done [--reason "<이유>"]`', '',
+    '| 무늬 | 걸린 곳 | 선생님 결정 |', '|---|---|---|'];
+  for (const p of state.patterns) L.push(`| ${esc(p.title)} | ${p.hits.length} | ${p.decision ? esc(p.decision.label + (p.decision.reason ? `: ${p.decision.reason}` : '')) : p.hits.length ? '아직' : '해당 없음'} |`);
+  L.push('');
+  for (const p of hit) {
+    L.push(`## ${p.title}`, '', `- 항목 번호: \`${p.id}\``, `- 왜 문제인가요: ${p.why}`, `- 실제로 있었던 일: ${p.case}`, `- 고치는 법: ${p.how}`, '- 걸린 곳:');
+    for (const h of p.hits.slice(0, 12)) L.push(`  - \`${esc(h.file)}${h.line ? ':' + h.line : ''}\` ${esc(h.note)}`);
+    if (p.hits.length > 12) L.push(`  - 그 밖 ${p.hits.length - 12}곳`);
+    L.push('');
+  }
+  if (estimate) {
+    const e = estimate;
+    L.push('## 한 달 요청 어림셈', '',
+      `- 넣은 값: 사용자 ${e.inputs.users}명 · 하루 ${e.inputs.views}번 열기 · 열 때 요청 ${e.inputs.perView}번 · 열어 두는 ${e.inputs.minutes}분 · 주기 조회 ${e.inputs.intervalSec ? e.inputs.intervalSec + '초마다' : '없음'} · 한 달 ${e.inputs.days}일`,
+      `- 화면 열기: ${e.viewRequests.toLocaleString('ko-KR')}번 · 주기 조회: ${e.pollRequests.toLocaleString('ko-KR')}번 · 합계 약 ${e.total.toLocaleString('ko-KR')}번`,
+      e.over ? '- 100만 번을 넘어요. 주기 조회 간격을 늘리거나, 같은 답은 CDN 에 보관하는 쪽을 먼저 봐요.' : '- 100만 번 아래예요. 지금 설계로 무료·기본 요금 안에 들 가능성이 높아요.', '');
+  }
+  if (build) {
+    L.push('## 첫 화면 파일 크기(압축 기준)', '', build.count ? `- ${build.dirs.join(', ')} 의 파일 ${build.count}개, 합계 ${Math.round(build.total / 1024)}KB` : '- 빌드한 폴더(dist · .next · out · build)를 찾지 못했어요. 먼저 빌드해 주세요.');
+    for (const r of build.top) L.push(`  - \`${esc(r.file)}\` ${Math.round(r.gzip / 1024)}KB`);
+    L.push('');
+  }
+  if (state.guards.length) {
+    L.push('## 비용 한도·알림 켜기', '');
+    for (const g of state.guards) {
+      L.push(`### ${g.name}`, '', ...g.steps.map((s, i) => `${i + 1}. ${s}`), '', `- 공식 문서: ${g.docs} (확인한 날: ${g.checked}, 화면 이름은 바뀔 수 있어요)`, `- 결정: ${g.decision ? g.decision.label : '아직'} (항목 번호 \`${g.id}\`)`, '');
+    }
+  }
+  L.push('## 함께 쓰면 좋은 오픈소스 도구', '', '| 도구 | 하는 일 | 라이선스 | 쓰는 법 |', '|---|---|---|---|');
+  for (const t of COST_TOOLS) L.push(`| ${esc(t.name)} | ${esc(t.what)} | ${t.license} | ${esc(t.run)} |`);
+  L.push('', '## 기준(바뀔 수 있어요)', '', ...COST_BENCHMARK.notes.map(n => `- ${n}`), `- 확인한 날: ${COST_BENCHMARK.checked}`, '',
+    '> 어림셈은 대략이에요. 실제 요금은 각 서비스의 사용량 화면이 정답이에요. 한 달에 한 번은 그 화면을 직접 봐요.');
+  return L.join('\n') + '\n';
+}

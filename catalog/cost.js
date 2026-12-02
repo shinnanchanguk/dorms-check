@@ -1,0 +1,141 @@
+// 서버 사용량 카탈로그 (SSOT). 코드 무늬 · 비용 한도 켜는 곳 · 오픈소스 도구 · 어림셈 기준.
+// 무늬는 도름스·쫑알·도름슬라이드 운영에서 실제로 요금을 만든 설계에서 왔다(2026-11 사용량 조사).
+// 점검 마크 조건이 아니다. 고칠지는 선생님이 정하고, 일부러 그런 자리는 그 줄 가까이에 `cost-ok: <이유>` 주석을 단다.
+//
+// 바깥 서비스의 화면·요금은 바뀐다. guard 의 checked 날짜가 오래됐으면 링크의 공식 문서를 먼저 본다.
+
+export const COST_PATTERNS = [
+  {
+    id: 'cost.poll-no-stop', title: '멈추지 않는 주기 조회',
+    why: '몇 초마다 서버에 묻는 코드가 탭을 가려도, 일이 끝나도 계속 돌아요.',
+    case: '도름스 수업 화면이 2초마다 묻다가 가려진 탭·끝난 수업에서도 새벽까지 돌아 한 달 약 19달러가 나갔어요.',
+    how: '탭이 가려지면(document.hidden) 멈추고 돌아오면 한 번 바로 묻게 해요. 일이 끝나면 멈춰요. SWR·TanStack Query 를 쓰면 가려진 탭에서 쉬는 기본값을 그대로 둬요.',
+  },
+  {
+    id: 'cost.poll-hidden', title: '가려져도 도는 조회 설정',
+    why: 'refreshWhenHidden·refetchIntervalInBackground 를 켜면 보는 사람이 없어도 계속 물어요.',
+    case: '켜 둔 탭 하나가 1분에 7건씩 물었어요(도름스).',
+    how: '그 설정을 지우거나 false 로 둬요.',
+  },
+  {
+    id: 'cost.poll-fast', title: '10초보다 짧은 조회 간격',
+    why: '간격이 짧을수록 요청 수가 그대로 늘어요. 2초 간격은 10초 간격의 다섯 배예요.',
+    case: '같은 반 30명이 2초마다 물으면 한 시간에 5만 4천 번이에요.',
+    how: '10초부터 시작하고, 정말 빨라야 하면 바뀔 때 알려 받는 방식(Supabase Realtime·SSE)을 써요.',
+  },
+  {
+    id: 'cost.cron-frequent', title: '너무 자주 도는 예약 작업',
+    why: '매분 도는 작업은 할 일이 없어도 한 달에 4만 3천 번 깨어나요.',
+    case: '도름스에서 9월에 끝난 일의 작업 6개가 11월까지 매분 돌았어요.',
+    how: '하루 몇 번으로 줄이고, 할 일이 없으면 첫 줄에서 바로 끝내요. 끝나는 날이 있는 작업은 그날 스스로 멈추게 해요.',
+  },
+  {
+    id: 'cost.proxy-body', title: '서버 함수가 파일을 그대로 넘김',
+    why: '함수가 큰 파일을 받아 그대로 넘기면 그 바이트만큼 함수 전송 요금이 나가요.',
+    case: '쫑알 설치 파일 186MB 를 모두가 함수로 받아 한 달 97GB, 약 23달러였어요.',
+    how: '정적 주소나 저장소 서명 주소로 바로 내려받게 하고, 함수는 권한만 확인해요.',
+  },
+  {
+    id: 'cost.no-cache', title: '누구에게나 같은 답을 매번 새로 만듦',
+    why: '로그인과 상관없는 답인데 no-store 로 두면 요청마다 서버가 다시 일해요.',
+    case: '쫑알 /api/latest 와 도름슬라이드 서버 경로 39곳이 이랬어요.',
+    how: "같은 답이면 Cache-Control: public, s-maxage=60, stale-while-revalidate=300 처럼 몇 초라도 CDN 에 보관해요. 사람마다 다르면 private 로 둬요.",
+  },
+  {
+    id: 'cost.link-prefetch', title: '보이기만 해도 미리 받는 링크',
+    why: 'Next.js <Link> 는 화면에 보이기만 해도 그 페이지를 미리 받아요. 목록에 링크가 수십 개면 열 때마다 수십 번 요청이 나가요.',
+    case: '도름스에서 링크 미리 받기가 하루 6만 7천 건이었어요.',
+    how: '목록·바닥 링크처럼 여럿 깔린 곳은 <Link prefetch={false}> 로 둬요.',
+  },
+  {
+    id: 'cost.big-image', title: '원본 크기 그대로 쓰는 큰 그림',
+    why: '200px 칸에 3MB 사진을 보내면 전송량이 수십 배로 새요.',
+    case: '도름스가 원본 그림을 그대로 내보내다 Supabase 무료 전송량을 넘겨 읽기가 멈췄어요.',
+    how: '표시 크기에 맞춰 줄인 webp 를 쓰고(next/image 또는 저장소 이미지 변환), 원본은 확대할 때만 받아요.',
+  },
+];
+
+export const COST_GUARDS = [
+  {
+    id: 'guard.vercel', host: 'vercel', name: 'Vercel 비용 관리(Spend Management)',
+    steps: [
+      '팀 대시보드 Settings 의 Billing 에서 Spend Management 를 열어요.',
+      '한 달 예산을 적어요. 50%·75%·100% 에 알림이 와요.',
+      '예산을 넘으면 운영 배포를 멈추는 설정을 켜요. 예산만 적고 이걸 안 켜면 돈은 계속 나가요.',
+      '확인이 몇 분 늦게 걸려서, 넘은 뒤 몇 분 동안은 요금이 더 붙을 수 있어요.',
+    ],
+    docs: 'https://vercel.com/docs/spend-management',
+    checked: '2026-12-02',
+  },
+  {
+    id: 'guard.supabase', host: 'supabase', name: 'Supabase 비용 한도(Spend Cap)',
+    steps: [
+      '조직 Settings 의 Billing 에서 Spend Cap 이 켜져 있는지 봐요(Pro 요금제 기본값은 켜짐).',
+      '켜져 있으면 전송량·디스크·실시간 메시지 초과 요금을 막아요. 대신 넘으면 서비스가 느려지거나 멈출 수 있어요.',
+      'Compute(서버 크기) 요금은 한도가 막지 않아요. 프로젝트를 여러 개 켜 두면 그만큼 나가요.',
+      '조직 Usage 화면에서 한 달에 한 번 전송량을 봐요. Supabase 는 사용량을 읽는 공식 API 가 없어 화면으로 봐요.',
+    ],
+    docs: 'https://supabase.com/docs/guides/platform/cost-control',
+    checked: '2026-12-02',
+  },
+  {
+    id: 'guard.cloudflare', host: 'cloudflare', name: 'Cloudflare 지출 한도·예산 알림',
+    steps: [
+      '무료 Workers 는 하루 10만 요청까지예요. 넘으면 그날은 1027 오류가 나고 돈은 나가지 않아요.',
+      '유료라면 Billing 의 Spend Management 에서 Workers 지출 한도를 정하거나 예산 알림을 켜요.',
+    ],
+    docs: 'https://developers.cloudflare.com/billing/manage/spend-management/',
+    checked: '2026-12-02',
+  },
+  {
+    id: 'guard.netlify', host: 'netlify', name: 'Netlify 사용량 확인',
+    steps: [
+      '무료 요금제는 매달 정해진 크레딧 안에서만 돌아요. 다 쓰면 다음 달까지 기다리거나 올려야 해요.',
+      'Team 의 Usage & billing 화면에서 남은 크레딧을 봐요.',
+    ],
+    docs: 'https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/monitor-usage-for-credit-based-plans/',
+    checked: '2026-12-02',
+  },
+];
+
+export const COST_TOOLS = [
+  {
+    id: 'size', name: '첫 화면 크기 재기(내장)', license: 'dorms-check',
+    what: '빌드한 파일(dist·.next·out)을 압축 크기로 재서 큰 파일부터 보여 줘요. 다운로드 없이 바로 돌아요.',
+    run: 'dcheck cost tools --run size',
+  },
+  {
+    id: 'size-limit', name: 'size-limit', license: 'MIT', url: 'https://github.com/ai/size-limit',
+    what: '첫 화면 파일 크기에 상한을 정해 두고, 넘으면 실패로 알려 줘요. 커지는 것을 막을 때 써요.',
+    run: 'npx size-limit (설정 파일 .size-limit.json 이 필요해요. AI 에게 만들어 달라고 하세요)',
+  },
+  {
+    id: 'knip', name: 'knip', license: 'ISC', url: 'https://knip.dev',
+    what: '안 쓰는 파일·패키지를 찾아 줘요. 설치 파일과 빌드가 가벼워져요.',
+    run: 'dcheck cost tools --run knip (처음 한 번 knip 을 내려받아요)',
+  },
+  {
+    id: 'splinter', name: 'Supabase splinter', license: 'PostgreSQL', url: 'https://github.com/supabase/splinter',
+    what: 'Supabase 대시보드의 성능·보안 조언(Advisor)이 쓰는 점검이에요. 색인 없는 외래 키, 쓰지 않는 색인, 느린 규칙(RLS)을 짚어요.',
+    run: 'Supabase 대시보드 Advisors 화면에서 그대로 볼 수 있어요. 자격 값을 dorms-check 에 줄 필요가 없어요.',
+  },
+  {
+    id: 'index_advisor', name: 'Supabase index_advisor', license: 'PostgreSQL', url: 'https://supabase.com/docs/guides/database/extensions/index_advisor',
+    what: '느린 조회 하나를 넣으면 만들면 좋은 색인을 알려 줘요.',
+    run: 'SQL 편집기에서 select * from index_advisor(\'<느린 조회>\'); (확장 index_advisor 를 켜야 해요)',
+  },
+];
+
+// 어림셈 기준(바뀔 수 있음, checked 날짜와 함께 보여 준다).
+export const COST_BENCHMARK = {
+  checked: '2026-12-02',
+  monthlyRequestsWarn: 1_000_000,
+  notes: [
+    '한 달 요청이 100만 번을 넘으면 설계를 다시 보는 게 좋아요(도름스 기준선).',
+    'Cloudflare Workers 무료: 하루 10만 요청.',
+    'Supabase 무료: 한 달 전송량 5GB(캐시 안 된 것 기준).',
+    'Vercel(서울 지역) 유료: CDN 요청 100만 번에 약 2.6달러, 함수 호출 100만 번에 약 0.6달러, 여기에 CPU·전송량이 더해져요.',
+  ],
+};
+
+export const COST_CHOICES = { do: '고치기로 함', skip: '그대로 두기로 함', later: '나중에 정함', done: '이미 함' };

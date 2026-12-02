@@ -1,10 +1,14 @@
 # dorms-check AI 사용 안내
 
-Claude·Codex·Gemini·Cursor 등에서 같은 점검 흐름을 사용합니다. 기본 역할은 교사 앱의 최소 점검입니다.
+Claude·Codex·Gemini·Cursor 등에서 같은 점검 흐름을 사용합니다. 기본 역할은 교사 앱의 최소 점검이고, 만들기 전 사전 설계와 서버 사용량 점검을 선택 기능으로 돕습니다.
+
+## 설치 뒤 첫 응답
+
+선생님이 무엇을 할지 정하지 않았으면 `menu --text` 로 단계별 번호 메뉴를 보여 주고, 상황(만들기 전 · 만드는 중 · 올리기 전 · 학교에서 쓰기 · 올린 뒤)을 물어 한두 개를 추천합니다. 브라우저로 보고 싶어 하면 `menu` 로 메뉴 화면을 엽니다. 선생님이 이미 기능을 골랐으면 메뉴 없이 바로 그 흐름으로 갑니다.
 
 ## 기본 흐름
 
-1. 사용자가 운영하는 앱 폴더에서 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.5.5.tar.gz detect`로 프로젝트 구성을 확인합니다.
+1. 사용자가 운영하는 앱 폴더에서 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz detect`로 프로젝트 구성을 확인합니다.
 2. `init --name "<앱>" --url "<공개 주소>" --track security --confirm-ownership`으로 점검 설정을 만듭니다. 기존 설정은 임의로 덮어쓰지 않습니다.
 3. `scan --url "<공개 주소>"`를 실행하고 `status`와 `report`로 결과를 읽습니다. 위 `npx` 명령 뒤에 각 명령을 붙여 같은 버전을 사용하세요.
 4. 확인한 문제, 개선 권고, 미확인을 구분해 설명합니다. 사용자가 요청한 코드 보완이나 추가 근거가 있을 때 재검사합니다. 모든 항목을 통과시키는 반복 작업을 요구하지 않습니다.
@@ -25,6 +29,10 @@ Claude·Codex·Gemini·Cursor 등에서 같은 점검 흐름을 사용합니다.
 전역 훅과 배포 차단 기능은 제거됐습니다. 예전 명령이 실패하면 임의로 일반 검사로 바꾸지 말고 제거 사실을 설명합니다. 기존 훅 정리가 필요할 때만 [정리 안내](./docs/LEGACY-HOOK-CLEANUP.ko.md)를 따릅니다.
 
 ## 선택 기능
+
+앱을 만들기 전이거나 설계를 물으면 [ai/prompts/design.md](./ai/prompts/design.md)를 읽고 `design` 으로 진행합니다. 결정은 `design decide` 로 기록하고 `.dorms-check/DESIGN.md` 의 "만들면서 지킬 것"을 이후 구현에서 지킵니다.
+
+요금·서버 사용량을 물으면 [ai/prompts/cost.md](./ai/prompts/cost.md)를 읽고 `cost` 로 진행합니다. 고칠지는 선생님이 정하고, `cost guard` 로 비용 한도·알림 켜는 곳을 알려 줍니다. 자격 값은 받지 않습니다.
 
 정밀 보안 점검·보안 감사를 명시적으로 요청받으면 [ai/prompts/audit.md](./ai/prompts/audit.md)를 읽고 `audit` 명령으로 진행합니다. 범위표(무엇을 봤고 못 봤는지)는 도구만 고치고, 찾은 에이전트와 검증하는 에이전트를 나누며, 확인한 위험·미확인·기각을 구분해 `AUDIT.md`로 보고합니다. 배포된 서버에 공격 요청을 보내지 않고, 결과 폴더는 버전 관리에 올리지 않습니다.
 

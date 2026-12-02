@@ -4,6 +4,19 @@
 
 교사가 만든 앱의 공개 응답과 코드를 살펴보는 최소 점검 도구입니다. 확인한 위험, 권고, 확인하지 못한 부분을 나누어 알려줍니다.
 
+v0.6.0 부터는 만들기 전부터 올린 뒤까지 다섯 단계로 돕습니다.
+
+| 단계 | 기능 | 명령 |
+| --- | --- | --- |
+| 만들기 전 | 사전 설계: 데이터·개인정보, 로그인·권한, 서버 사용량, 학교 도입·저작권을 미리 정하고 "만들면서 지킬 것"을 남김 | `design` |
+| 만드는 중 | 서버 사용량: 요금을 헛쓰는 코드 무늬, 한 달 요청 어림셈, 비용 한도·알림 켜는 곳, 오픈소스 도구(size-limit·knip·Supabase splinter) | `cost` |
+| 만드는 중 | 비법 보호 점검 | `init --track protection` · `protect plan` |
+| 올리기 전 | 기본·심층 보안 점검, AI 가 읽는 출처 안내 | `scan` · `audit` · `protect` |
+| 학교에서 쓰기 | 학교 운영 보안 절차, 에듀집·학운위 서류 | `ops` · `edzip` |
+| 올린 뒤 | 복제 의심 대조, 증거팩 | `protect compare` · `submit` |
+
+무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu` 로 메뉴 화면을 여세요(내 컴퓨터에서만 열리고 바깥으로 보내는 것이 없어요).
+
 ## 점검과 앱 등록
 
 도름스 앱 등록과 점검 마크는 별개입니다. 내부 데이터베이스를 읽지 못하거나 개인정보처리방침을 찾지 못했다는 이유만으로 앱 등록을 막지 않습니다.
@@ -16,14 +29,14 @@
 
 ## 시작하기
 
-Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.5.5` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
+Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.6.0` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.5.5.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.5.5.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.5.5.tar.gz scan --url "https://my-app.example"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.5.5.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.5.5.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz scan --url "https://my-app.example"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz report
 ~~~
 
 AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사용하세요. 배포 전에는 `scan --code-only`로 코드를 살펴볼 수 있습니다. 이 경우 공개 주소 검사는 미확인입니다.
