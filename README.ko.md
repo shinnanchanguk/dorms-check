@@ -15,7 +15,7 @@ v0.6.0 부터는 만들기 전부터 올린 뒤까지 다섯 단계로 돕습니
 | 학교에서 쓰기 | 학교 운영 보안 절차, 에듀집·학운위 서류 | `ops` · `edzip` |
 | 올린 뒤 | 복제 의심 대조, 증거팩 | `protect compare` · `submit` |
 
-무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
+무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
 
 v0.7.0 에서 더해진 것:
 
@@ -36,14 +36,14 @@ v0.7.0 에서 더해진 것:
 
 ## 시작하기
 
-Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.6.0` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
+Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.7.0` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz scan --url "https://my-app.example"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz scan --url "https://my-app.example"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz report
 ~~~
 
 AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사용하세요. 배포 전에는 `scan --code-only`로 코드를 살펴볼 수 있습니다. 이 경우 공개 주소 검사는 미확인입니다.
