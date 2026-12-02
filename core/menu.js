@@ -44,6 +44,12 @@ export function featureProgress(stateDir) {
   const names = listNames(stateDir);
   const done = {};
   for (const [id, files] of Object.entries(DONE_MARKERS)) done[id] = files.some(f => names.has(f));
+  // 버튼 화면에서 '끝났어요'로 표시한 기능도 해 본 것으로 센다.
+  try {
+    const read = f => { const p = path.join(stateDir, f); const st = fs.lstatSync(p); return st.isFile() && st.size < 256 * 1024 ? JSON.parse(fs.readFileSync(p, 'utf8')) : null; };
+    const picks = read('menu-picks.json'), status = read('menu-status.json') || {};
+    if (Array.isArray(picks)) for (const p of picks) if (p && typeof p.id === 'string' && Object.hasOwn(DONE_MARKERS, p.id) && status[String(p.n)]?.status === 'done') done[p.id] = true;
+  } catch { /* 기록 없음 */ }
   return done;
 }
 

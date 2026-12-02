@@ -55,7 +55,8 @@ export function setStatus(root, stateDir, n, status) {
 // 아직 아무도 받지 않은 가장 오래된 누름.
 export function nextWaiting(stateDir) {
   const status = readStatus(stateDir);
-  return readPicks(stateDir).find(p => !status[String(p.n)]) || null;
+  // 다른 wait 가 잠근 누름은 그쪽 몫이다(그쪽이 죽었으면 serve 를 다시 띄울 때 잠금이 풀린다).
+  return readPicks(stateDir).find(p => !status[String(p.n)] && !fs.existsSync(path.join(stateDir, `.menu-claim-${p.n}`))) || null;
 }
 
 export function pickBrief(features, version, pick) {

@@ -92,16 +92,20 @@ export function missingQuestions(answers) {
 }
 
 // dcheck cost open <id> [--step n]: 그 항목의 열 주소. 카탈로그에 적힌 https 주소만.
-export function guideOpenTargets(id, stepNo) {
+export function guideOpenTargets(id, stepNo, aiVendors = []) {
   const item = GUIDE_ITEMS.find(i => i.id === id);
   if (!item) return { ok: false, reason: '그런 항목이 없어요. dcheck cost guide 목록의 항목 이름(guide.…)을 넣어 주세요.' };
-  const opens = item.steps.map((s, i) => ({ ...s, no: i + 1 })).filter(s => s.open && GUIDE_OPEN_URLS.has(s.open) && /^https:\/\//.test(s.open));
+  // COST-GUIDE.md 와 같은 번호: 쓰는 AI 회사 단계만 남긴 뒤 1부터 센다.
+  const opens = pick(item, { aiVendors }).steps.map((s, i) => ({ ...s, no: i + 1 })).filter(s => s.open && GUIDE_OPEN_URLS.has(s.open) && /^https:\/\//.test(s.open));
   const chosen = stepNo ? opens.filter(s => s.no === stepNo) : opens;
   if (!chosen.length) return { ok: false, reason: stepNo ? `${stepNo}번 단계에는 열 주소가 없어요.` : '이 항목에는 열 주소가 없어요. 단계 글을 그대로 따라 하면 돼요.' };
   return { ok: true, item, targets: chosen };
 }
 
-const md = s => String(s).replace(/[|<>`]/g, c => ({ '|': '\\|', '<': '&lt;', '>': '&gt;', '`': "'" })[c]);
+// 표 칸 · HTML · 코드 표시만 막는다. '>' 는 줄 맨 앞(인용)만 아니면 그대로 둔다(메모장으로 열어도 읽히게).
+const md = s => String(s).replace(/[|<`]/g, c => ({ '|': '\\|', '<': '&lt;', '`': "'" })[c]).replace(/^\s*>/gm, '›');
+// 받침이 있으면 '을', 없으면 '를'(영문 · 숫자로 끝나면 '를' 쪽이 덜 어색하다).
+const eulReul = w => { const c = String(w).trim().slice(-1).charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'; };
 
 export function renderGuideMd({ ranked, ctx, answers, missing }) {
   const L = [];
@@ -112,8 +116,9 @@ export function renderGuideMd({ ranked, ctx, answers, missing }) {
   if (missing.length) { L.push('> 아직 답하지 않은 질문이 있어요. 답하면 순서가 더 정확해져요:'); for (const q of missing) L.push(`> - ${md(q.ask)} (\`--${q.key}\` ${Object.keys(q.choices).join(' | ')})`); L.push(''); }
   if (!ranked.length) L.push('지금 정보로는 걱정할 사용량 문제를 찾지 못했어요.', '');
   for (const r of ranked) {
-    L.push(`## ${r.rank}. ${md(r.title)} · ${r.level}`, '', md(r.why), '', `**1단계 설계로 줄이기** (\`dcheck cost open ${r.id}\` 로 주소를 열어요)`);
-    r.steps.forEach((s, i) => L.push(s.open ? `${i + 1}. [${md(s.label)}](${s.open}) 를 열고 ${md(s.button || '')}` : `${i + 1}. ${md(s.say)}`));
+    const hasOpen = r.steps.some(s => s.open);
+    L.push(`## ${r.rank}. ${md(r.title)} · ${r.level}`, '', md(r.why), '', `**1단계 설계로 줄이기**${hasOpen ? ` (화면은 \`dcheck cost open ${r.id} --step <번호>\` 로 열어요)` : ''}`);
+    r.steps.forEach((s, i) => L.push(s.open ? `${i + 1}. [${md(s.label)}](${s.open})${eulReul(s.label)} 열고 ${md(s.button || '')}` : `${i + 1}. ${md(s.say)}`));
     if (r.free.length) { L.push('', '**2단계 무료로 다른 길**'); for (const f of r.free) L.push(`- ${md(f)}`); }
     if (r.paid) L.push('', `**3단계 요금제는 마지막**: ${md(r.paid)}`);
     if (r.docs) L.push('', `공식 문서: ${r.docs}`);

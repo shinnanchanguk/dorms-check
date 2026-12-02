@@ -1041,7 +1041,7 @@ function runCostOpen(json) {
   const id = args[1] && !args[1].startsWith('--') ? args[1] : opt('id', '');
   const stepNo = opt('step', '') ? Number(opt('step', '')) : 0;
   if (opt('step', '') && !(Number.isInteger(stepNo) && stepNo > 0)) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: '--step 에는 1 이상 정수를 넣어 주세요.' }, { json }); return; }
-  const r = guideOpenTargets(id, stepNo);
+  const r = guideOpenTargets(id, stepNo, guideSignals(root, { files: [], envFiles: [] }).aiVendors);
   if (!r.ok) { outputMachineResult({ ok: false, code: 'NO_TARGET', exitCode: 1, reason: r.reason }, { json }); return; }
   if (json) { console.log(JSON.stringify({ ok: true, command: 'cost open', id, targets: r.targets.map(t => ({ step: t.no, url: t.open, label: t.label, button: t.button || '' })) }, null, 2)); if (flag('no-open')) return; }
   for (const t of r.targets) {
@@ -1081,8 +1081,7 @@ async function runMenuWait(features, json) {
   for (;;) {
     touchListen(root, STATE_DIR);
     const pick = nextWaiting(STATE_DIR);
-    if (pick) {
-      if (!claimPick(root, STATE_DIR, pick.n)) { await new Promise(r => setTimeout(r, 300)); continue; }
+    if (pick && claimPick(root, STATE_DIR, pick.n)) {
       const brief = pickBrief(features, PKG.version, pick);
       setStatus(root, STATE_DIR, pick.n, brief ? 'running' : 'skipped');
       if (!brief) continue;
