@@ -343,6 +343,7 @@ console.log('\n[시행착오 무늬] 걸리는 예 · 안 걸리는 예');
   // 두 길 배포 · 일부러 둔 자리
   ok('package.json 의 vercel --prod', k('package.json', '{\n  "scripts": {\n    "deploy": "git push && vercel --prod"\n  }\n}').includes('cost.double-deploy'));
   ok('워크플로의 명령 배포', k('.github/workflows/deploy.yml', "    - run: npx vercel deploy --prod --token=${{ secrets.T }}").includes('cost.double-deploy'));
+  ok('scripts 를 한 줄에 적은 package.json 도 봄', k('package.json', '{ "scripts": { "ship": "git push && vercel --prod" } }').includes('cost.double-deploy'));
   ok('배포 명령이 없으면 통과', !k('package.json', '{\n  "scripts": {\n    "build": "next build"\n  }\n}').includes('cost.double-deploy'));
   ok('cost-ok 주석이 있으면 뺌', !k('src/a.ts', "// cost-ok: 관리자 화면, 글 30개 고정\nq = q.ilike('name', `%${word}%`)").includes('cost.search-scan'));
 }
@@ -366,6 +367,24 @@ console.log('\n[시행착오 무늬] 저장소 전체로 보는 것');
   ok('꾸밈 파일 · package.json 은 코드 파일 목록에 넣지 않음', !sc.codePaths.includes('src/styles.css') && !sc.codePaths.includes('package.json'));
   const web = project({ 'package.json': '{}', 'public/pack/a.bin': Buffer.alloc(60 * 1024 * 1024) });
   ok('웹앱은 설치 파일 항목을 짚지 않음', !scanCost(web).found.some(h => h.id === 'cost.installer-bulk'));
+}
+
+console.log('\n[시행착오 무늬] 남이 준 저장소에서도 안전하게');
+{
+  // 시간은 기계마다 튀므로 넉넉하게 잡는다(고치기 전에는 한 줄에 2.7초가 걸렸다).
+  const timed = f => { const t0 = Date.now(); f(); return Date.now() - t0; };
+  ok('아주 긴 package.json 줄도 바로 끝남', timed(() => scanCostFile('package.json', '"a": "' + 'vercel '.repeat(30000))) < 2000);
+  ok('아주 긴 for 줄도 바로 끝남', timed(() => scanCostFile('src/a.ts', 'for (const ' + 'a ,'.repeat(60000))) < 2000);
+  ok('닫히지 않은 키프레임 10만 개도 바로 끝남', timed(() => scanCostFile('src/a.css', '@keyframes a{'.repeat(100000))) < 2000);
+  ok('선언 수만 개도 바로 끝남', timed(() => scanCostFile('src/b.css', '@keyframes a{to{width:1px}}' + 'x{animation: a 1s infinite}\n'.repeat(50000))) < 2000);
+  const odd = project({
+    'vercel.json': JSON.stringify({ crons: [{ path: '/api/x<img src=x>\u001b[2K', schedule: '0 3 * * *' }, { path: '/../../etc/passwd', schedule: '0 3 * * *' }, { path: 7 }, 'nope'] }),
+    'app/api/x/route.ts': 'export async function GET() { return Response.json({}) }',
+  });
+  ok('이상한 예약 작업 경로는 읽지도 싣지도 않음', !scanCost(odd).found.some(h => h.id === 'cost.cron-open'));
+  const broken = project({ 'vercel.json': '{ "crons": [', 'package.json': '{ not json', 'src/a.ts': 'x' });
+  let threw = false; try { scanCost(broken); } catch { threw = true; }
+  ok('깨진 설정 파일에서도 멈추지 않음', !threw);
 }
 
 console.log('\n[시행착오 길잡이] 항목');

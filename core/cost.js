@@ -134,7 +134,7 @@ export function scanCostFile(file, text) {
     return out;
   }
   if (file === 'package.json') {
-    lines.forEach((l, i) => { l = cut(l); if (/^\s*"[^"]{1,200}"\s*:\s*"/.test(l) && DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
+    lines.forEach((l, i) => { l = cut(l); if (/"\s*:\s*"/.test(l) && DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
     return out;
   }
   if (STYLE.test(file)) {
