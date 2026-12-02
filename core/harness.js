@@ -76,7 +76,8 @@ export function harnessState(root, version) {
     let state = 'off';
     if (present === files.length && hooks.every(h => h.registered)) state = files.some(f => f.state === 'changed' || f.state === 'blocked') ? 'changed' : files.some(f => f.state === 'stale') ? 'update' : 'on';
     else if (present > 0 || hooks.some(h => h.registered)) state = 'partial';
-    return { id: item.id, group: item.group, title: item.title, what: item.what, why: item.why, side: item.side, recommended: item.recommended, requires: item.requires, state, stateLabel: STATE_LABEL[state], files, hooks };
+    const changedHookLive = hooks.some(h => h.registered && files.some(f => f.dest === h.file && f.state === 'changed'));
+    return { changedHookLive, id: item.id, group: item.group, title: item.title, what: item.what, why: item.why, side: item.side, recommended: item.recommended, requires: item.requires, state, stateLabel: STATE_LABEL[state], files, hooks };
   });
 }
 
@@ -146,12 +147,14 @@ export function planHarness(root, ids, { version, force = false } = {}) {
   // 이번에 지금 판으로 쓰이지 않는(내용이 다른 채 남는) 훅 파일은 등록하지 않는다.
   const hooksHeld = hooks.filter(h => writes.some(w => w.dest === h.file && ['keep-changed', 'blocked'].includes(w.action))).map(h => h.file);
   const wanted = hooks.filter(h => !hooksHeld.includes(h.file));
+  // 내용이 다른데 이미 훅으로 걸려 있는 파일. 선생님이 고친 것일 수 있어 등록을 풀지는 않고, 눈에 띄게 알린다.
+  const hooksHeldRegistered = settings ? hooks.filter(h => hooksHeld.includes(h.file) && hookRegistered(settings, h)).map(h => h.file) : [];
   const settingsAction = !wanted.length ? (hooks.length ? 'held' : 'none') : settings === null ? 'blocked' : wanted.every(h => hookRegistered(settings, h)) ? 'keep' : readPlain(root, SETTINGS_FILE) === null ? 'create' : 'update';
   const after = [...new Set([...installedIds(root, version), ...ids])];
   const agentsCur = readPlain(root, AGENTS_FILE);
   const agentsNext = agentsCur === false ? null : withAgentsBlock(agentsCur, agentsBlock(after));
   const agentsAction = agentsNext === null ? 'blocked' : agentsNext === (agentsCur || '') ? 'keep' : agentsCur === null ? 'create' : 'update';
-  return { ids, writes, hooks, hooksHeld, settingsAction, agentsAction, changes: writes.filter(w => ['create', 'update', 'overwrite'].includes(w.action)).length + (['create', 'update'].includes(settingsAction) ? 1 : 0) + (['create', 'update'].includes(agentsAction) ? 1 : 0) };
+  return { ids, writes, hooks, hooksHeld, hooksHeldRegistered, settingsAction, agentsAction, changes: writes.filter(w => ['create', 'update', 'overwrite'].includes(w.action)).length + (['create', 'update'].includes(settingsAction) ? 1 : 0) + (['create', 'update'].includes(agentsAction) ? 1 : 0) };
 }
 
 function writeManifest(root, version, drop = []) {

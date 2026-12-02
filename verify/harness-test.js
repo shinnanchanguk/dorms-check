@@ -117,6 +117,9 @@ console.log('\n[하네스] 남이 심어 둔 것에 속지 않음');
   applyHarness(root5, ['secret-guard'], { version: V, force: true });
   ok('force 로 덮으면 우리 판으로 바꾸고 등록', read(root5, '.claude/hooks/dcheck-secret-guard.mjs') === templateText('hooks/dcheck-secret-guard.mjs', V) && read(root5, '.claude/settings.json').includes('dcheck-secret-guard'));
 
+  fs.appendFileSync(path.join(root5, '.claude/hooks/dcheck-secret-guard.mjs'), '\n// 누군가 고침\n');
+  ok('걸려 있는 훅 파일이 바뀌면 따로 알림', planHarness(root5, ['secret-guard'], { version: V }).hooksHeldRegistered.length === 1 && harnessState(root5, V).find(i => i.id === 'secret-guard').changedHookLive === true);
+
   const half = `앞\n${AGENTS_START}\n표식이 한쪽만\n`;
   const root3 = project({ 'AGENTS.md': half });
   applyHarness(root3, ['secrets'], { version: V });
