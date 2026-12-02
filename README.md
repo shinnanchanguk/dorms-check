@@ -50,6 +50,12 @@ Do not repeat work until every item passes. Re-scan after fixing a verified issu
 - `edzip` prepares submission documents and, after official approval, school documents. Read [the document workflow](./skills/edzip-autopilot/SKILL.md). `edzip prepare --apply` requires the approved plan hash and `--confirm-apply`; `edzip council` requires the official URL and confirmation.
 - `protection` prepares a rights profile and a change plan. Applying the plan requires its approved hash and `--confirm-apply`, with a backup and a restore command.
 
+## Security before, during and after building
+
+`dcheck design` settles sign-in, data location and access before you build. `dcheck harness` covers the build itself: after each code change a fresh security review agent that knows nothing about the authoring conversation reviews only the changed files, alongside six working rules (secrets, personal data, database safety, server-side checks, untrusted text, honest reporting) and three optional Claude Code hooks. `dcheck scan`, `dcheck audit` and `dcheck ops` cover the finished app.
+
+The harness is opt-in per item, unrelated to the inspection mark, and written only inside the project (`.claude/` and a marked block in `AGENTS.md`). `harness add --items <ids|recommended|all>` prints a plan; nothing is written without `--confirm-apply`. Files you edited are never overwritten or deleted, and `harness remove` takes items out again. Global agent settings are not touched.
+
 ## Deep audit (on request)
 
 `dcheck audit` runs a deeper, multi-agent security review adapted from Cloudflare's security-audit-skill (MIT). It skips what the minimum scan already checks (headers, TLS, exposed secrets, anonymous database reads) and focuses on in-code access control, business logic, AI features, cost exhaustion and data isolation. It keeps a coverage ledger, separates hunters from independent verifiers, records `confirmed`, `needs_validation` and `rejected` verdicts, never sends attack traffic to a deployment, and writes results only to an ignored or out-of-repo folder. See [ai/prompts/audit.md](./ai/prompts/audit.md) (Korean).

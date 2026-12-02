@@ -60,6 +60,18 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.ta
 찾는 일과 검증하는 일은 서로 다른 에이전트(또는 새 대화)에게 맡기고, 배포된 서버에 공격 요청은 보내지 마. 실제 회원 계정·운영 DB·유료 API는 쓰지 마. 결과는 확인한 위험, 확인이 더 필요한 것(내가 대시보드에서 직접 볼 곳까지), 권고로 나눠서 쉬운 말로 알려주고, 이번에 못 본 범위도 숨기지 말고 말해줘.
 ~~~
 
+## AI 보안 하네스(만드는 중)
+
+~~~text
+내 프로젝트에 AI 보안 하네스를 들이고 싶어. dorms-check의 ai/prompts/harness.md를 먼저 읽고 그 순서대로 해줘.
+
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz harness
+
+먼저 보안을 만들기 전 · 만드는 중 · 만든 뒤로 나눠 한 번 설명해 주고, 하네스 항목은 묶음(점검 봇 · 약속 · 지킴이)마다 선택지로 물어봐. 내가 고른 것만 harness add 로 계획을 먼저 보여 주고, 내가 좋다고 하면 그때 --confirm-apply 로 넣어줘. 컴퓨터 전체 설정은 건드리지 말고 이 프로젝트 안에만 넣어줘.
+~~~
+
+넣고 나면 AI 가 코드를 바꿀 때마다 그 대화를 모르는 보안 점검 봇이 따로 검토해요. 봇에게는 바뀐 파일 목록만 주고, 무엇을 왜 고쳤는지는 알려 주지 않아요.
+
 ## 학교 개인정보 자체점검 전에 운영 절차를 하나씩 정할 때
 
 ~~~text

@@ -39,6 +39,8 @@ import { readGuideAnswers, mergeGuideAnswers, guideSignals, collectGuideFiles, b
 import { GUIDE_LADDER } from '../catalog/cost-guide.js';
 import { startMenuServer, nextWaiting, pickBrief, setStatus, touchListen, readPicks, stateFor, claimPick } from '../core/menu-serve.js';
 import { loadFeatures, featureProgress, renderMenuHtml, textMenu } from '../core/menu.js';
+import { harnessState, resolveSelection, planHarness, applyHarness, planRemove, removeHarness, renderHarnessMd, actionLabel } from '../core/harness.js';
+import { HARNESS_GROUPS, HARNESS_PHASES } from '../catalog/harness.js';
 import { spawn } from 'node:child_process';
 
 const root = process.cwd();
@@ -71,6 +73,9 @@ function help() {
   log.plain('  dcheck cost estimate --users <명> [--interval <초>]   한 달 요청 어림셈');
   log.plain('  dcheck cost guard                          비용 한도·알림 켜는 곳(Vercel·Supabase·Cloudflare·Netlify)');
   log.plain('  dcheck cost tools [--run size|knip]        오픈소스 도구 소개·실행');
+  log.plain('  dcheck harness                             AI 보안 하네스: 코드를 바꿀 때마다 도는 맥락 없는 보안 점검 봇 · 약속 · 지킴이(고른 것만, 이 프로젝트 안에만)');
+  log.plain('  dcheck harness add --items <이름,이름|recommended|all> [--confirm-apply]   계획 보기 · 넣기');
+  log.plain('  dcheck harness remove --items <이름,이름> [--confirm-apply]              빼기');
   log.plain('  dcheck cost decide --id <항목> --choice do|skip|later|done [--reason "<이유>"]');
   log.plain('');
   log.plain('  올리기 전 · 학교에서 쓰기 · 올린 뒤');
@@ -881,6 +886,63 @@ async function runOpsCmd() {
   log.plain(color.dim('  이 안내는 점검 마크 조건이 아니고 앱 소스를 바꾸지 않아요.'));
 }
 
+// AI 보안 하네스(강제 아님): 만드는 중에 AI 가 지킬 점검 봇 · 약속 · 지킴이를 이 프로젝트 안에만 넣고 뺀다.
+function runHarnessCmd() {
+  const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'list';
+  const json = flag('json');
+  const version = PKG.version;
+  if (!['list', 'add', 'remove'].includes(sub)) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck harness [list|add|remove] [--items <이름,이름|recommended|all>] [--confirm-apply] [--force]' }, { json }); return; }
+  if (sub === 'list') {
+    const items = harnessState(root, version);
+    if (stateDirIsSafe()) safeWrite(root, path.join(STATE_DIR, 'HARNESS.md'), renderHarnessMd(items, { version }));
+    if (json) { console.log(JSON.stringify({ ok: true, command: 'harness', phases: HARNESS_PHASES, groups: HARNESS_GROUPS, items: items.map(i => ({ id: i.id, group: i.group, title: i.title, state: i.state, recommended: i.recommended, requires: i.requires, what: i.what, why: i.why, side: i.side, files: i.files.map(f => f.dest), hooks: i.hooks.length })) }, null, 2)); return; }
+    log.title('AI 보안 하네스(강제 아님, 하나씩 골라요)');
+    log.plain('  보안은 세 때로 나눠 챙겨요:');
+    for (const p of HARNESS_PHASES) log.plain(`    ${p.id === 'during' ? '▸' : ' '} ${p.name}: ${p.commands.map(c => 'dcheck ' + c).join(' · ')}${p.id === 'during' ? '  (지금 보는 기능)' : ''}`);
+    for (const g of HARNESS_GROUPS) {
+      log.plain('');
+      log.plain(`  ${g.name} · ${g.lead}`);
+      for (const i of items.filter(x => x.group === g.id)) log.plain(`    [${i.stateLabel}] ${i.title} ${color.dim('(' + i.id + ')')}${i.recommended ? color.dim(' 추천') : ''}`);
+    }
+    log.plain('');
+    log.plain(color.dim('  안내: .dorms-check/HARNESS.md (항목마다 무엇을 하고 왜 필요한지)'));
+    log.plain(color.dim('  계획 보기: dcheck harness add --items recommended   넣기: 끝에 --confirm-apply'));
+    log.plain(color.dim('  이 프로젝트 안(.claude/ · AGENTS.md)에만 들어가요. 컴퓨터 전체 설정과 점검 마크는 바뀌지 않아요.'));
+    return;
+  }
+  const picked = resolveSelection(opt('items', ''));
+  if (!picked.ok) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: picked.reason }, { json }); return; }
+  const force = flag('force'), confirm = flag('confirm-apply');
+  try {
+    if (sub === 'add') {
+      const plan = planHarness(root, picked.ids, { version, force });
+      const blocked = plan.writes.filter(w => w.action === 'blocked').map(w => w.dest).concat(plan.settingsAction === 'blocked' ? ['.claude/settings.json'] : [], plan.agentsAction === 'blocked' ? ['AGENTS.md'] : []);
+      const result = confirm ? applyHarness(root, picked.ids, { version, force }) : null;
+      if (result && stateDirIsSafe()) safeWrite(root, path.join(STATE_DIR, 'harness-applied.json'), JSON.stringify({ version, items: picked.ids, at: new Date().toISOString() }, null, 2) + '\n');
+      if (json) { console.log(JSON.stringify({ ok: true, command: 'harness add', applied: !!result, items: picked.ids, addedRequired: picked.added, writes: plan.writes.map(w => ({ dest: w.dest, action: w.action })), settings: plan.settingsAction, agentsMd: plan.agentsAction, blocked, written: result ? result.written : [] }, null, 2)); return; }
+      log.title(confirm ? 'AI 보안 하네스를 넣었어요' : 'AI 보안 하네스 넣기 계획(아직 아무것도 바꾸지 않았어요)');
+      if (picked.added.length) log.plain(`  함께 필요한 항목을 더했어요: ${picked.added.join(', ')}`);
+      for (const w of plan.writes) log.plain(`  ${actionLabel(w.action)}: ${w.dest}`);
+      if (plan.settingsAction !== 'none') log.plain(`  ${{ create: '새로 만듦', update: '훅 등록을 더함', keep: '그대로(이미 등록됨)', blocked: '건드리지 않음' }[plan.settingsAction]}: .claude/settings.json (훅 ${plan.hooks.length}개, 다른 설정은 그대로)`);
+      log.plain(`  ${{ create: '새로 만듦', update: '구역을 고침', keep: '그대로', blocked: '건드리지 않음' }[plan.agentsAction]}: AGENTS.md ("보안 하네스" 구역만, 다른 내용은 그대로)`);
+      if (blocked.length) log.warn(`  건드리지 않은 곳: ${blocked.join(', ')} (링크이거나 형식을 읽을 수 없어요. 직접 확인해 주세요)`);
+      if (!confirm) log.plain(color.dim(plan.changes ? '  이대로 넣으려면 같은 명령 끝에 --confirm-apply 를 붙이세요.' : '  바꿀 것이 없어요. 이미 들어 있어요.'));
+      else log.plain(color.dim('  Claude Code 는 새 대화부터 읽어요. 뺄 때는 dcheck harness remove --items <이름> --confirm-apply'));
+      return;
+    }
+    const plan = planRemove(root, picked.ids.filter(id => opt('items', '') === 'all' || opt('items', '') === 'recommended' || opt('items', '').split(',').map(s => s.trim()).includes(id)), { version, force });
+    if (plan.dependents.length) { outputMachineResult({ ok: false, code: 'HARNESS_DEPENDENT', exitCode: 2, reason: `다른 항목이 기대고 있어요(${plan.dependents.join(', ')}). 그 항목도 함께 골라 주세요.` }, { json }); return; }
+    const result = confirm ? removeHarness(root, plan.ids, { version, force }) : null;
+    if (json) { console.log(JSON.stringify({ ok: true, command: 'harness remove', applied: !!result, items: plan.ids, deletes: plan.deletes.map(d => ({ dest: d.dest, action: d.action })), settings: plan.settingsAction, removed: result ? result.removed : [] }, null, 2)); return; }
+    log.title(confirm ? 'AI 보안 하네스를 뺐어요' : 'AI 보안 하네스 빼기 계획(아직 아무것도 바꾸지 않았어요)');
+    for (const d of plan.deletes) log.plain(`  ${actionLabel(d.action)}: ${d.dest}`);
+    if (plan.settingsAction === 'update') log.plain('  훅 등록 지움: .claude/settings.json (다른 설정은 그대로)');
+    if (!confirm) log.plain(color.dim(plan.changes ? '  이대로 빼려면 같은 명령 끝에 --confirm-apply 를 붙이세요.' : '  뺄 것이 없어요.'));
+  } catch (error) {
+    outputMachineResult({ ok: false, code: 'HARNESS_FAILED', exitCode: 2, reason: safeLine(error?.message || error) }, { json });
+  }
+}
+
 // 숫자 옵션: 없으면 기본값, 있는데 0 이상 유한한 수(상한 안)가 아니면 null(호출한 쪽이 멈춘다).
 function numOpt(name, d, max = Infinity) {
   if (!args.includes('--' + name)) return d;
@@ -1187,6 +1249,7 @@ async function main() {
     case 'design': runDesignCmd(); break;
     case 'cost': runCostCmd(); break;
     case 'menu': await runMenu(); break;
+    case 'harness': runHarnessCmd(); break;
     case 'hooks': runHooksCmd(); break;
     case 'verify': await runVerify(); break;
     case 'status': runStatus(); break;

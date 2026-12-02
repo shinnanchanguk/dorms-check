@@ -77,6 +77,20 @@
       "minutes": 10
     },
     {
+      "id": "ai-harness",
+      "name": "AI 보안 하네스 들이기",
+      "when": "AI 와 코드를 짜는 동안에도 보안을 놓치고 싶지 않을 때. 코드를 바꿀 때마다 그 대화를 모르는 보안 점검 봇이 따로 검토하고, 비밀값 · 개인정보 · DB · 권한 약속을 AI 가 스스로 지키게 해요",
+      "commands": [
+        "harness",
+        "harness add",
+        "harness remove"
+      ],
+      "prompt": "내 프로젝트에 AI 보안 하네스를 들이고 싶어. dorms-check의 ai/prompts/harness.md를 먼저 읽고 그 순서대로 해줘.\n\nnpx -y https://github.com/shinnanchanguk/dorms-check/archive/<SHA>.tar.gz harness\n\n먼저 보안을 만들기 전 · 만드는 중 · 만든 뒤로 나눠 한 번 설명해 주고, 하네스 항목은 묶음(점검 봇 · 약속 · 지킴이)마다 선택지로 물어봐. 항목마다 무엇을 하는지, 넣으면 생기는 일(AI 사용량, 막힐 수 있는 명령)을 쉬운 말로 알려 줘. 내가 고른 것만 harness add 로 계획을 먼저 보여 주고, 내가 좋다고 하면 그때 --confirm-apply 로 넣어줘. 컴퓨터 전체 설정은 건드리지 말고 이 프로젝트 안에만 넣어줘.",
+      "stage": "building",
+      "icon": "shield",
+      "minutes": 10
+    },
+    {
       "id": "security-scan",
       "name": "기본 보안 점검",
       "when": "앱을 올리기 전이나 도름스 마크를 받기 전, 공개 주소와 코드에 분명한 위험이 있는지 볼 때",

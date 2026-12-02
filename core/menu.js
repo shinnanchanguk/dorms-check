@@ -16,6 +16,7 @@ export function loadFeatures() {
 const DONE_MARKERS = {
   design: ['design-decisions.json'],
   cost: ['COST.md', 'cost-decisions.json'],
+  'ai-harness': ['harness-applied.json'],
   'security-scan': ['scan.json'],
   'security-audit': ['AUDIT.md'],
   'school-ops': ['OPS.md'],
