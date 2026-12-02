@@ -6,7 +6,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES } from '../catalog/cost.js';
-import { walk, readJsonSafe } from './util.js';
+import { walk, readJsonSafe, assertSafeSource } from './util.js';
+import { redactString } from './redact.js';
 import { cleanReason } from './school-ops.js';
 import { GIT_SAFE, GIT_ENV } from '../audit/run.js';
 
@@ -19,6 +20,23 @@ const PERSONAL = /cookie|headers\s*\(|\buser\b|\bviewer\b|session|\bauth|token|s
 const POLLS = /\bfetch\s*\(|\.rpc\s*\(|\.from\s*\(|\b(load|reload|refresh|refetch|read|poll|sync|pull|check|update|tick|beat|ping)\w*\s*\(/i;
 const IMG = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i;
 const BIG_IMAGE = 500 * 1024;
+const MAX_BUILD_FILE = 20 * 1024 * 1024;
+
+// 폴더가 저장소 안이고 그 길에 링크가 없는지.
+function assertSafeDir(root, dir) {
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory()) throw new Error('notdir');
+  const rel = path.relative(root, dir).split(path.sep).filter(Boolean);
+  let cur = root;
+  for (const part of rel) { cur = path.join(cur, part); if (fs.lstatSync(cur).isSymbolicLink()) throw new Error('symlink'); }
+  const real = fs.realpathSync(dir), realRoot = fs.realpathSync(root);
+  if (!(real === realRoot || real.startsWith(realRoot + path.sep))) throw new Error('outside');
+}
+
+// 결정 파일은 남이 심어 둘 수 있으니 크기를 먼저 본다.
+export function readJsonCapped(p, max = 256 * 1024) {
+  try { const st = fs.lstatSync(p); if (!st.isFile() || st.size > max) return null; return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+}
 
 export function allowed(lines, index) {
   for (let i = Math.max(0, index - 2); i <= index; i++) if (/cost-ok/.test(lines[i] ?? '')) return true;
@@ -28,7 +46,7 @@ export function allowed(lines, index) {
 // 파일 하나에서 무늬를 찾는다. file 은 저장소 기준 상대 경로(슬래시).
 export function scanCostFile(file, text) {
   const out = [], lines = text.split('\n');
-  const push = (id, index, note) => { if (!allowed(lines, index)) out.push({ id, file, line: index + 1, note: cleanReason(note).slice(0, 90) }); };
+  const push = (id, index, note) => { if (!allowed(lines, index)) out.push({ id, file, line: index + 1, note: cleanReason(redactString(String(note))).slice(0, 90) }); };
   const base = path.basename(file);
   if (base === 'vercel.json') {
     lines.forEach((l, i) => { const m = l.match(/"schedule"\s*:\s*"([^"]+)"/); if (!m) return; const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/[1-4]$/.test(minute)) push('cost.cron-frequent', i, m[1]); });
@@ -73,7 +91,8 @@ export function scanCost(root) {
   let codeFiles = 0;
   for (const f of files) {
     const r = rel(f);
-    try { if (fs.lstatSync(f).isSymbolicLink()) continue; } catch { continue; }
+    // 중간 폴더까지 링크가 아니고 저장소 안인 파일만 읽는다(받아 온 저장소가 src 를 바깥으로 이어 둘 수 있다).
+    try { assertSafeSource(root, root, f); } catch { continue; }
     if (IMG.test(r) && /(^|\/)(public|static|assets|src)\//.test(r) && !/(^|\/)(node_modules|\.next|dist|build|out)\//.test(r)) {
       try { const size = fs.statSync(f).size; if (size > BIG_IMAGE) found.push({ id: 'cost.big-image', file: r, line: 0, note: `${Math.round(size / 1024)}KB` }); } catch { /* 건너뜀 */ }
       continue;
@@ -111,17 +130,17 @@ export function estimateMonthly({ users = 30, minutes = 40, intervalSec = 0, per
 
 // 빌드 결과 크기(압축 기준). 다운로드 없음.
 export function measureBuild(root) {
-  const dirs = ['.next/static', 'dist', 'out', 'build'].map(d => path.join(root, d)).filter(d => fs.existsSync(d));
+  const dirs = ['.next/static', 'dist', 'out', 'build'].map(d => path.join(root, d)).filter(d => { try { assertSafeDir(root, d); return true; } catch { return false; } });
   const rows = [];
   for (const d of dirs) for (const f of walk(d, { exts: ['.js', '.css', '.mjs'], ignore: new Set(['node_modules', 'cache']), maxFiles: 5000 })) {
-    try { const buf = fs.readFileSync(f); rows.push({ file: path.relative(root, f).split(path.sep).join('/'), raw: buf.length, gzip: zlib.gzipSync(buf).length }); } catch { /* 건너뜀 */ }
+    try { assertSafeSource(root, root, f); if (fs.statSync(f).size > MAX_BUILD_FILE) continue; const buf = fs.readFileSync(f); rows.push({ file: path.relative(root, f).split(path.sep).join('/'), raw: buf.length, gzip: zlib.gzipSync(buf).length }); } catch { /* 건너뜀 */ }
   }
   rows.sort((a, b) => b.gzip - a.gzip);
   return { dirs: dirs.map(d => path.relative(root, d)), total: rows.reduce((s, r) => s + r.gzip, 0), top: rows.slice(0, 15), count: rows.length };
 }
 
 export function readCostDecisions(stateDir) {
-  const j = readJsonSafe(path.join(stateDir, COST_DECISIONS_FILE));
+  const j = readJsonCapped(path.join(stateDir, COST_DECISIONS_FILE));
   return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
 }
 
@@ -148,7 +167,7 @@ export function buildCostState({ scan, hosts = [], decisions = {} }) {
   return { patterns, guards, hosts, codeFiles: scan.codeFiles };
 }
 
-const esc = t => cleanReason(t).replace(/\|/g, '\\|');
+const esc = t => cleanReason(t).replace(/\|/g, '\\|').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`/g, "'");
 
 export function renderCostMd(state, { estimate = null, build = null } = {}) {
   const hit = state.patterns.filter(p => p.hits.length);

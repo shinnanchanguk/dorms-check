@@ -29,9 +29,9 @@ import { applyEdzipPlan, buildEdzipPlan, prepareCouncilDocuments, writeEdzipPlan
 import { ALL_AGENTS, hookStatus, uninstallHooks } from '../core/hooks.js';
 import { planRun, resolveRunDir, huntPrompt, verifierPrompt, criticPrompt, mergeResult, recordDecision, promoteArtifact, checkRun, reportRun, latestAuditSummary, readInput } from '../audit/run.js';
 import { SEVERITY_LABEL } from '../audit/findings.js';
-import { opsCodeSignals, buildOpsState, readOpsDecisions, makeDecision, sheetRows, renderOpsMd, renderSelfcheckMd, OPS_DECISIONS_FILE } from '../core/school-ops.js';
+import { opsCodeSignals, buildOpsState, readOpsDecisions, makeDecision, sheetRows, renderOpsMd, renderSelfcheckMd, OPS_DECISIONS_FILE, cleanReason } from '../core/school-ops.js';
 import { detectSupabaseRef, readSupabaseConfig, mapSupabaseConfig } from '../checks/runtime/supabase-config.js';
-import { buildDesignState, readDesignDecisions, makeDesignDecision, designSignals, designDrift, renderDesignMd, DESIGN_DECISIONS_FILE } from '../core/design.js';
+import { readDesignIdea, buildDesignState, readDesignDecisions, makeDesignDecision, designSignals, designDrift, renderDesignMd, DESIGN_DECISIONS_FILE } from '../core/design.js';
 import { DESIGN_GROUPS } from '../catalog/design.js';
 import { scanCost, detectHosts, estimateMonthly, measureBuild, readCostDecisions, makeCostDecision, buildCostState, renderCostMd, COST_DECISIONS_FILE } from '../core/cost.js';
 import { COST_TOOLS } from '../catalog/cost.js';
@@ -892,8 +892,7 @@ function runDesignCmd() {
   const ideaFile = path.join(STATE_DIR, 'design-idea.txt');
   const ideaArg = opt('idea', '');
   if (ideaArg) safeWrite(root, ideaFile, ideaArg.replace(/[\u0000-\u001F\u007F]+/g, ' ').slice(0, 300) + '\n');
-  let appIdea = '';
-  try { appIdea = readFileSync(ideaFile, 'utf8').trim(); } catch { /* 없음 */ }
+  const appIdea = readDesignIdea(ideaFile);
   const items = buildDesignState({ decisions });
   const drift = designDrift(decisions, designSignals(root));
   safeWrite(root, path.join(STATE_DIR, 'DESIGN.md'), renderDesignMd(items, { drift, appIdea }));
@@ -949,8 +948,10 @@ function runCostCmd() {
       return;
     }
     if (which === 'knip') {
-      log.plain('  knip 을 내려받아 실행해요(처음 한 번). 앱 소스는 바꾸지 않아요.');
-      const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['-y', 'knip@5', '--no-progress', '--no-exit-code'], { cwd: root, stdio: 'inherit' });
+      log.plain('  knip 5.88.1 을 내려받아 실행해요(처음 한 번). 앱 소스는 바꾸지 않지만, knip 은 이 프로젝트의 설정 파일(next.config 등)을 불러 실행해요. 남에게 받은 저장소라면 돌리지 마세요.');
+      // 인자는 고정값뿐이다. 윈도우는 .cmd 를 셸 없이 띄울 수 없어 셸을 쓴다(넘기는 값 없음).
+      const child = spawn('npx', ['-y', 'knip@5.88.1', '--no-progress', '--no-exit-code'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+      child.on('error', e => { log.err('knip 을 실행하지 못했어요: ' + cleanReason(e.message)); process.exitCode = 1; });
       child.on('exit', code => { process.exitCode = code || 0; });
       return;
     }
@@ -982,7 +983,7 @@ function runCostCmd() {
   if (!hit.length) log.plain('  요금을 헛쓰는 무늬를 찾지 못했어요.');
   for (const p of hit) {
     log.plain(`  [${p.hits.length}곳] ${p.title} ${color.dim('(' + p.id + ')')}${p.decision ? ' · 결정: ' + p.decision.label : ''}`);
-    for (const h of p.hits.slice(0, 3)) log.plain(color.dim(`      ${h.file}${h.line ? ':' + h.line : ''}`));
+    for (const h of p.hits.slice(0, 3)) log.plain(color.dim(`      ${cleanReason(h.file)}${h.line ? ':' + h.line : ''}`));
   }
   log.plain(color.dim('  자세한 설명·고치는 법·비용 한도 켜기: .dorms-check/COST.md'));
   log.plain(color.dim('  일부러 둔 자리는 그 줄 가까이에 cost-ok: <이유> 주석을 달면 빠져요.'));

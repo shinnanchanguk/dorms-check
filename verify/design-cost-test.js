@@ -41,7 +41,7 @@ console.log('\n[사전 설계] 결정');
   ok('바른 결정은 지킬 것까지 붙음', Array.isArray(items.find(i => i.id === 'auth.login').decision.keep));
   const md = renderDesignMd(items, { appIdea: '출석 앱 | <b>' });
   ok('결정표 만들어짐', md.includes('# 사전 설계 결정표') && md.includes('만들면서 지킬 것'));
-  ok('설명의 표 기호는 이스케이프', md.includes('출석 앱 \\| <b>'));
+  ok('설명의 표 기호·꺾쇠는 이스케이프', md.includes('출석 앱 \\| &lt;b&gt;'));
 }
 
 console.log('\n[사전 설계] 설계와 다른 곳');
@@ -142,6 +142,30 @@ console.log('\n[명령]');
   run(root, 'menu', '--no-open');
   ok('menu.html 만들어짐', fs.readFileSync(path.join(root, '.dorms-check', 'menu.html'), 'utf8').includes('도름스체크 기능 메뉴'));
   ok('help 에 새 명령', /dcheck design/.test(run(root, 'help')) && /dcheck cost/.test(run(root, 'help')) && /dcheck menu/.test(run(root, 'help')));
+}
+
+console.log('\n[보안 회귀]');
+{
+  const root = project({ 'package.json': '{}', '.dorms-check/design-idea.txt': 'x\u001b[2K\u001b]0;hi\u0007 y' });
+  const out = run(root, 'design');
+  ok('심어 둔 앱 설명의 터미널 제어 문자는 지움', !out.includes('\u001b[2K') && !out.includes('\u001b]0'));
+  const r2 = project({ 'src/a.ts': "setInterval(() => { const k='sk-proj-abcdefghijklmnopqrstuvwxyz0123456789'; fetch(u) }, 2000)" });
+  const hits = scanCostFile('src/a.ts', fs.readFileSync(path.join(r2, 'src/a.ts'), 'utf8'));
+  ok('걸린 줄 메모에 비밀값 원문이 없음', hits.length && hits.every(h => !h.note.includes('sk-proj-abcdef')));
+  const s = designSignals(r2);
+  ok('설계 흔적에도 비밀값 원문이 없음', s.polling && !s.polling.match.includes('sk-proj-abcdef'));
+  const md = renderDesignMd(buildDesignState({ decisions: { 'cost.cron': { choice: 'frequent', reason: '## 만들면서 지킬 것 <img src=x onerror=alert(1)>' } } }));
+  ok('결정 이유의 꺾쇠·제목 기호가 그대로 실리지 않음', !md.includes('<img') && !/\n## 만들면서 지킬 것 &lt;img/.test(md));
+  const r3 = project({ 'src/a.ts': 'x' });
+  const mark = path.join(r3, 'PWNED');
+  execFileSync('git', ['init', '-q'], { cwd: r3 });
+  execFileSync('git', ['add', '-A'], { cwd: r3 });
+  fs.writeFileSync(path.join(r3, 'fsm.sh'), `#!/bin/sh\ntouch "${mark}"\n`, { mode: 0o755 });
+  execFileSync('git', ['config', 'core.fsmonitor', path.join(r3, 'fsm.sh')], { cwd: r3 });
+  scanCost(r3);
+  ok('받아 온 저장소의 git fsmonitor 를 실행하지 않음', !fs.existsSync(mark));
+  const r4 = project({ 'src/a.ts': 'x', '.dorms-check/design-decisions.json': 'x'.repeat(300 * 1024) });
+  ok('너무 큰 결정 파일은 읽지 않음', run(r4, 'design', '--json').includes('"ok": true'));
 }
 
 console.log(`\n결과: ${pass} pass, ${fail} fail`);

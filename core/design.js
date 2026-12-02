@@ -7,6 +7,8 @@ import { DESIGN_GROUPS, DESIGN_ITEMS } from '../catalog/design.js';
 import { walk, readJsonSafe } from './util.js';
 import { sqlFiles } from '../checks/static/supabase-sql.js';
 import { cleanReason } from './school-ops.js';
+import { redactString } from './redact.js';
+import { readJsonCapped } from './cost.js';
 
 export const DESIGN_DECISIONS_FILE = 'design-decisions.json';
 const CODE_EXT = ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.html'];
@@ -24,7 +26,7 @@ function readCapped(p) {
 export function designItem(id) { return DESIGN_ITEMS.find(i => i.id === id) || null; }
 
 export function readDesignDecisions(stateDir) {
-  const j = readJsonSafe(path.join(stateDir, DESIGN_DECISIONS_FILE));
+  const j = readJsonCapped(path.join(stateDir, DESIGN_DECISIONS_FILE));
   return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
 }
 
@@ -66,7 +68,7 @@ export function designSignals(root) {
       for (const [k, [where, re]] of Object.entries(SIGNALS)) {
         if (out[k] || where !== kind) continue;
         const m = text.match(re);
-        if (m) out[k] = { file: path.relative(root, f), match: cleanReason(m[0]).slice(0, 80) };
+        if (m) out[k] = { file: cleanReason(path.relative(root, f)), match: cleanReason(redactString(m[0])).slice(0, 80) };
       }
     }
   };
@@ -105,7 +107,12 @@ export function buildDesignState({ decisions = {} } = {}) {
   return DESIGN_ITEMS.map(item => ({ ...item, decision: validDecision(item, decisions[item.id]) }));
 }
 
-const esc = t => cleanReason(t).replace(/\|/g, '\\|');
+// 결정표에 실리는 남의 글(앱 설명 · 결정 이유 · 코드 흔적)은 표 기호와 꺾쇠를 막아 제목·태그로 읽히지 않게 한다.
+const esc = t => cleanReason(t).replace(/\|/g, '\\|').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/^#+/, '').replace(/`/g, "'");
+
+export function readDesignIdea(file) {
+  try { const st = fs.lstatSync(file); if (!st.isFile() || st.size > 4096) return ''; return cleanReason(fs.readFileSync(file, 'utf8')); } catch { return ''; }
+}
 
 export function renderDesignMd(items, { drift = [], appIdea = '' } = {}) {
   const decided = items.filter(i => i.decision).length;
