@@ -15,7 +15,13 @@ v0.6.0 부터는 만들기 전부터 올린 뒤까지 다섯 단계로 돕습니
 | 학교에서 쓰기 | 학교 운영 보안 절차, 에듀집·학운위 서류 | `ops` · `edzip` |
 | 올린 뒤 | 복제 의심 대조, 증거팩 | `protect compare` · `submit` |
 
-무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu` 로 메뉴 화면을 여세요(내 컴퓨터에서만 열리고 바깥으로 보내는 것이 없어요).
+무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
+
+v0.7.0 에서 더해진 것:
+
+- **기능 버튼 화면** `menu serve` · `menu wait` · `menu done`: 누른 기능이 AI 세션으로 넘어가고, 화면에 하는 중 · 끝났어요가 보여요.
+- **사용량 길잡이** `cost guide`: 가장 붐빌 때 몇 명이 쓰는지, AI 를 누구 열쇠로 쓰는지, 로그인 방식, 행사 때만 쓰는지를 물어 이 앱에서 먼저 볼 사용량 문제를 중요도순으로 정리해요. `cost open <항목>` 은 설정 화면을 열고 누를 단추를 알려 줘요.
+- **돈을 쓰기 전 순서**: 설계로 줄이기 → 무료로 다른 길 → 둘 다 해 봐도 안 될 때만 요금제. AI 가 유료 요금제를 먼저 권하지 않게 안내 글을 짰어요.
 
 ## 점검과 앱 등록
 
