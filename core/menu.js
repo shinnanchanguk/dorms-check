@@ -14,7 +14,7 @@ export function loadFeatures() {
 
 // 기능마다 "해 봤다"는 흔적이 되는 .dorms-check 파일 이름.
 const DONE_MARKERS = {
-  design: ['design-decisions.json', 'DESIGN.md'],
+  design: ['design-decisions.json'],
   cost: ['COST.md', 'cost-decisions.json'],
   'security-scan': ['scan.json'],
   'security-audit': ['AUDIT.md'],
@@ -118,7 +118,7 @@ main{max-width:1080px;margin:0 auto;padding:28px 20px 60px}h1{font-size:28px;mar
 .done{display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-size:13px;font-weight:700;white-space:nowrap}
 .when{margin:0}.when b{display:block;font-size:13px;color:var(--sub)}.meta{margin:0;color:var(--sub);font-size:14px}
 .actions{margin-top:auto}.copy{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:8px;border:0;background:var(--point);color:var(--card);font:inherit;font-weight:700;cursor:pointer}
-details summary{cursor:pointer;color:var(--sub);font-size:14px;min-height:32px;display:flex;align-items:center}pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;margin:6px 0 0}
+details summary{cursor:pointer;color:var(--sub);font-size:14px;min-height:44px;display:flex;align-items:center}pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;margin:6px 0 0}
 .foot{color:var(--sub);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
 @media (max-width:640px){.map{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.map a{padding:8px 2px}.step-count{display:none}.step-name{font-size:13px}}
 </style></head><body><main>
@@ -129,7 +129,7 @@ ${sections}
 <p class="foot">이 화면은 선생님 컴퓨터에서만 열려요(인터넷으로 보내는 것 없음). 다시 만들려면 dcheck menu. 도름스체크는 점검을 돕는 도구이고, 앱 전체가 안전하다는 보증이나 공식 인증이 아니에요.</p>
 </main>
 <script>
-document.addEventListener('click',async e=>{const b=e.target.closest('button.copy');if(!b)return;const p=document.getElementById('p-'+b.dataset.copy);const label=b.querySelector('span');try{await navigator.clipboard.writeText(p.textContent);label.textContent='복사했어요';}catch(_){const d=p.closest('details');d.open=true;const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);label.textContent='선택했어요. Ctrl+C 를 누르세요';}setTimeout(()=>{label.textContent='프롬프트 복사'},2500);});
+document.addEventListener('click',async e=>{const b=e.target.closest('button.copy');if(!b)return;const p=document.getElementById('p-'+b.dataset.copy);const label=b.querySelector('span');try{await navigator.clipboard.writeText(p.textContent);label.textContent='복사했어요';}catch(_){const d=p.closest('details');d.open=true;const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);label.textContent=/Mac|iPhone|iPad/.test(navigator.userAgent)?'선택했어요. Cmd+C 를 누르세요':'선택했어요. Ctrl+C 를 누르세요';}setTimeout(()=>{label.textContent='프롬프트 복사'},2500);});
 </script></body></html>
 `;
 }

@@ -96,6 +96,8 @@ export function designDrift(decisions, s) {
   if (d('data.ai') === 'no' && s.ai) out.push({ id: 'data.ai', note: `AI 를 쓰지 않기로 했는데 AI 호출 흔적이 보여요${at(s.ai)}` });
   if (d('auth.login') === 'none' && s.login) out.push({ id: 'auth.login', note: `로그인 없이 쓰기로 했는데 로그인 코드가 보여요${at(s.login)}` });
   if (s.publicSecret) out.push({ id: 'auth.secrets', note: `브라우저에 실리는 변수 이름에 비밀값처럼 보이는 것이 있어요${at(s.publicSecret)}` });
+  if (d('data.collect') === 'none' && d('data.ai') === 'raw') out.push({ id: 'data.ai', note: '사람 정보를 받지 않기로 했는데 AI 에는 그대로 보내기로 했어요. 둘 중 하나를 다시 정해 주세요' });
+  if (d('data.students') === 'under14' && d('auth.login') === 'everyone') out.push({ id: 'data.students', note: '만 14세 미만 학생도 로그인하게 했어요. 보호자 동의 절차를 함께 만들거나, 로그인 없이 쓰는 방식을 먼저 검토해 주세요' });
   if (['manual', 'push'].includes(d('cost.refresh')) && s.polling) out.push({ id: 'cost.refresh', note: `몇 초마다 묻지 않기로 했는데 주기 조회 코드가 보여요${at(s.polling)}` });
   const crons = (s.vercel?.crons || 0) + (s.workflowCrons || 0);
   if (d('cost.cron') === 'none' && crons > 0) out.push({ id: 'cost.cron', note: `저절로 도는 작업이 필요 없다고 했는데 예약 작업이 ${crons}개 있어요` });

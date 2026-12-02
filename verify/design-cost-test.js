@@ -124,6 +124,8 @@ console.log('\n[기능 메뉴]');
   const root = project({ '.dorms-check/scan.json': '{}', '.dorms-check/sub/COST.md': '#' });
   const done = featureProgress(path.join(root, '.dorms-check'));
   ok('진행 흔적 읽기', done['security-scan'] && done.cost && !done.design);
+  const r5 = project({ '.dorms-check/DESIGN.md': '#' });
+  ok('설계 목록만 열어 본 것은 해 본 것으로 치지 않음', !featureProgress(path.join(r5, '.dorms-check')).design);
 }
 
 console.log('\n[명령]');
@@ -142,6 +144,24 @@ console.log('\n[명령]');
   run(root, 'menu', '--no-open');
   ok('menu.html 만들어짐', fs.readFileSync(path.join(root, '.dorms-check', 'menu.html'), 'utf8').includes('도름스체크 기능 메뉴'));
   ok('help 에 새 명령', /dcheck design/.test(run(root, 'help')) && /dcheck cost/.test(run(root, 'help')) && /dcheck menu/.test(run(root, 'help')));
+}
+
+console.log('\n[검증 반영]');
+{
+  const root = project({ 'index.html': '<script>setInterval(()=>fetch("/x"),1000)</script>', 'big.jpg': Buffer.alloc(600 * 1024) });
+  const sc = scanCost(root);
+  ok('한 파일 HTML 앱의 주기 조회', sc.found.some(h => h.id === 'cost.poll-no-stop' && h.file === 'index.html'));
+  ok('맨 위 폴더의 큰 그림', sc.found.some(h => h.id === 'cost.big-image' && h.file === 'big.jpg'));
+  const g = project({ 'src/a.ts': 'x' });
+  execFileSync('git', ['init', '-q'], { cwd: g }); execFileSync('git', ['add', '-A'], { cwd: g });
+  fs.writeFileSync(path.join(g, 'src/new.ts'), "setInterval(() => { fetch('/api/new') }, 1000)");
+  ok('아직 커밋하지 않은 새 파일도 봄', scanCost(g).found.some(h => h.file === 'src/new.ts'));
+  let code = 0; try { run(g, 'cost', 'estimate', '--users', 'abc'); } catch (e) { code = e.status; }
+  ok('어림셈 숫자가 아니면 멈춤', code === 2);
+  code = 0; try { run(g, 'cost', 'estimate', '--minutes', '99999'); } catch (e) { code = e.status; }
+  ok('어림셈 상한을 넘으면 멈춤', code === 2);
+  ok('AI 에 그대로 보내기는 이유 필요', !makeDesignDecision({ id: 'data.ai', choice: 'raw' }).ok);
+  ok('서로 맞지 않는 결정을 짚음', designDrift({ 'data.collect': { choice: 'none' }, 'data.ai': { choice: 'raw' } }, {}).some(d => d.id === 'data.ai'));
 }
 
 console.log('\n[보안 회귀]');

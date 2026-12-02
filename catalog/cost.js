@@ -100,7 +100,7 @@ export const COST_GUARDS = [
 
 export const COST_TOOLS = [
   {
-    id: 'size', name: '첫 화면 크기 재기(내장)', license: 'dorms-check',
+    id: 'size', name: '빌드 파일 크기 재기', license: '내장',
     what: '빌드한 파일(dist·.next·out)을 압축 크기로 재서 큰 파일부터 보여 줘요. 다운로드 없이 바로 돌아요.',
     run: 'dcheck cost tools --run size',
   },
@@ -139,3 +139,5 @@ export const COST_BENCHMARK = {
 };
 
 export const COST_CHOICES = { do: '고치기로 함', skip: '그대로 두기로 함', later: '나중에 정함', done: '이미 함' };
+// 비용 한도·알림 항목(guard.*)에서 같은 값이 보이는 말.
+export const GUARD_CHOICES = { do: '켜기로 함', skip: '켜지 않기로 함', later: '나중에 정함', done: '이미 켬' };

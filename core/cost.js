@@ -5,14 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
-import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES } from '../catalog/cost.js';
+import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES, GUARD_CHOICES } from '../catalog/cost.js';
 import { walk, readJsonSafe, assertSafeSource } from './util.js';
 import { redactString } from './redact.js';
 import { cleanReason } from './school-ops.js';
 import { GIT_SAFE, GIT_ENV } from '../audit/run.js';
 
 export const COST_DECISIONS_FILE = 'cost-decisions.json';
-const CODE = /\.(jsx?|tsx?|mjs|cjs|vue|svelte|astro)$/i;
+const CODE = /\.(jsx?|tsx?|mjs|cjs|vue|svelte|astro|html?)$/i;
 const SKIP = /(^|\/)(node_modules|\.next[^/]*|dist|build|out|coverage|vendor|public|tests?|__tests__|e2e|scripts|docs|\.claude|\.dorms-check|\.git)\//;
 const STOPS = /visibilityState|document\.hidden|visibilitychange|useVisiblePolling|usePageVisible|pageVisible/;
 const CALLS = /\bfetch\s*\(|\.from\s*\(\s*['"`]|\.rpc\s*\(|\brefetch\s*\(|axios\./;
@@ -84,8 +84,8 @@ export function scanCost(root) {
   // git 저장소면 git 이 아는 파일만(빌드·내려받은 폴더를 건너뛰고 큰 저장소에서도 빠르게). 아니면 폴더를 훑는다.
   let files = [];
   try {
-    const out = execFileSync('git', ['-C', root, ...GIT_SAFE, 'ls-files', '-z'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: GIT_ENV, maxBuffer: 64 * 1024 * 1024 });
-    files = out.split('\0').filter(Boolean).map(f => path.join(root, f));
+    const out = execFileSync('git', ['-C', root, ...GIT_SAFE, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: GIT_ENV, maxBuffer: 64 * 1024 * 1024 });
+    files = [...new Set(out.split('\0').filter(Boolean))].map(f => path.join(root, f));
   } catch { files = []; }
   if (!files.length) files = walk(root, { maxFiles: 60000 });
   let codeFiles = 0;
@@ -93,7 +93,7 @@ export function scanCost(root) {
     const r = rel(f);
     // 중간 폴더까지 링크가 아니고 저장소 안인 파일만 읽는다(받아 온 저장소가 src 를 바깥으로 이어 둘 수 있다).
     try { assertSafeSource(root, root, f); } catch { continue; }
-    if (IMG.test(r) && /(^|\/)(public|static|assets|src)\//.test(r) && !/(^|\/)(node_modules|\.next|dist|build|out)\//.test(r)) {
+    if (IMG.test(r) && !/(^|\/)(node_modules|\.next[^/]*|dist|build|out|\.git|\.dorms-check|coverage)\//.test(r)) {
       try { const size = fs.statSync(f).size; if (size > BIG_IMAGE) found.push({ id: 'cost.big-image', file: r, line: 0, note: `${Math.round(size / 1024)}KB` }); } catch { /* 건너뜀 */ }
       continue;
     }
@@ -119,6 +119,8 @@ export function detectHosts(root) {
 }
 
 // 한 달 요청 어림셈: 동시 사용자 × (열어 두는 분 ÷ 간격 분) × 화면당 요청 × 하루 × 날 수.
+export const ESTIMATE_LIMITS = { users: 100000, views: 100, perView: 500, minutes: 1440, intervalSec: 86400, days: 31 };
+
 export function estimateMonthly({ users = 30, minutes = 40, intervalSec = 0, perView = 5, views = 3, days = 20 } = {}) {
   const n = v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
   const u = n(users), m = n(minutes), iv = n(intervalSec), pv = n(perView), vw = n(views), d = n(days);
@@ -152,18 +154,18 @@ export function makeCostDecision({ id, choice, reason }) {
   if (choice === 'skip' && r.length < 4) return { ok: false, reason: '그대로 두기로 할 때는 이유(--reason)를 적어 주세요.' };
   return { ok: true, value: { choice, reason: r, at: new Date().toISOString() } };
 }
-function validDecision(d) {
+function validDecision(d, labels = COST_CHOICES) {
   if (!d || typeof d !== 'object' || !Object.hasOwn(COST_CHOICES, d.choice)) return null;
   const reason = typeof d.reason === 'string' ? cleanReason(d.reason) : '';
   if (d.choice === 'skip' && reason.length < 4) return null;
-  return { choice: d.choice, reason, label: COST_CHOICES[d.choice] };
+  return { choice: d.choice, reason, label: labels[d.choice] };
 }
 
 export function buildCostState({ scan, hosts = [], decisions = {} }) {
   const byId = new Map();
   for (const h of scan.found) byId.set(h.id, [...(byId.get(h.id) || []), h]);
   const patterns = COST_PATTERNS.map(p => ({ ...p, hits: byId.get(p.id) || [], decision: validDecision(decisions[p.id]) }));
-  const guards = COST_GUARDS.filter(g => hosts.includes(g.host)).map(g => ({ ...g, decision: validDecision(decisions[g.id]) }));
+  const guards = COST_GUARDS.filter(g => hosts.includes(g.host)).map(g => ({ ...g, decision: validDecision(decisions[g.id], GUARD_CHOICES) }));
   return { patterns, guards, hosts, codeFiles: scan.codeFiles };
 }
 

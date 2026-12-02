@@ -33,7 +33,7 @@ import { opsCodeSignals, buildOpsState, readOpsDecisions, makeDecision, sheetRow
 import { detectSupabaseRef, readSupabaseConfig, mapSupabaseConfig } from '../checks/runtime/supabase-config.js';
 import { readDesignIdea, buildDesignState, readDesignDecisions, makeDesignDecision, designSignals, designDrift, renderDesignMd, DESIGN_DECISIONS_FILE } from '../core/design.js';
 import { DESIGN_GROUPS } from '../catalog/design.js';
-import { scanCost, detectHosts, estimateMonthly, measureBuild, readCostDecisions, makeCostDecision, buildCostState, renderCostMd, COST_DECISIONS_FILE } from '../core/cost.js';
+import { scanCost, detectHosts, estimateMonthly, ESTIMATE_LIMITS, measureBuild, readCostDecisions, makeCostDecision, buildCostState, renderCostMd, COST_DECISIONS_FILE } from '../core/cost.js';
 import { COST_TOOLS } from '../catalog/cost.js';
 import { loadFeatures, featureProgress, renderMenuHtml, textMenu } from '../core/menu.js';
 import { spawn } from 'node:child_process';
@@ -875,7 +875,13 @@ async function runOpsCmd() {
   log.plain(color.dim('  이 안내는 점검 마크 조건이 아니고 앱 소스를 바꾸지 않아요.'));
 }
 
-function numOpt(name, d) { const v = Number(opt(name, '')); return Number.isFinite(v) && opt(name, '') !== '' ? v : d; }
+// 숫자 옵션: 없으면 기본값, 있는데 0 이상 유한한 수(상한 안)가 아니면 null(호출한 쪽이 멈춘다).
+function numOpt(name, d, max = Infinity) {
+  if (!args.includes('--' + name)) return d;
+  const raw = opt(name, '');
+  const v = Number(raw);
+  return raw !== '' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+}
 
 function runDesignCmd() {
   const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'list';
@@ -924,7 +930,8 @@ function runCostCmd() {
     if (!made.ok) { outputMachineResult({ ok: false, code: 'INVALID_DECISION', exitCode: 1, reason: made.reason }, { json }); return; }
     decisions[id] = made.value;
     safeWrite(root, path.join(STATE_DIR, COST_DECISIONS_FILE), JSON.stringify(decisions, null, 2) + '\n');
-    outputMachineResult({ ok: true, id, ...made.value }, { json, success: `기록했어요: ${id} → ${made.value.choice}. dcheck cost 로 COST.md 를 다시 만드세요.` });
+    safeWrite(root, path.join(STATE_DIR, 'COST.md'), renderCostMd(buildCostState({ scan: scanCost(root), hosts: detectHosts(root), decisions })));
+    outputMachineResult({ ok: true, id, ...made.value }, { json, success: `기록했어요: ${id} → ${made.value.choice}. .dorms-check/COST.md 를 다시 만들었어요.` });
     return;
   }
   if (!['scan', 'estimate', 'guard', 'tools'].includes(sub)) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck cost [scan|estimate|guard|tools|decide]' }, { json }); return; }
@@ -940,7 +947,7 @@ function runCostCmd() {
     if (which === 'size') {
       const build = measureBuild(root);
       if (json) { console.log(JSON.stringify({ ok: true, command: 'cost tools size', build }, null, 2)); return; }
-      log.title('첫 화면 파일 크기(압축 기준)');
+      log.title('빌드한 파일 크기(압축 기준, 큰 것부터)');
       if (!build.count) { log.plain('  빌드한 폴더(dist · .next · out · build)를 찾지 못했어요. 먼저 빌드해 주세요.'); return; }
       log.plain(`  ${build.dirs.join(', ')} · 파일 ${build.count}개 · 합계 ${Math.round(build.total / 1024)}KB`);
       for (const r of build.top) log.plain(`    ${String(Math.round(r.gzip / 1024)).padStart(5)}KB  ${r.file}`);
@@ -960,12 +967,20 @@ function runCostCmd() {
   }
   const scan = scanCost(root);
   const state = buildCostState({ scan, hosts, decisions });
-  const estimate = sub === 'estimate' ? estimateMonthly({ users: numOpt('users', 30), views: numOpt('views', 3), perView: numOpt('per-view', 5), minutes: numOpt('minutes', 40), intervalSec: numOpt('interval', 0), days: numOpt('days', 20) }) : null;
+  let estimate = null;
+  if (sub === 'estimate') {
+    const L = ESTIMATE_LIMITS;
+    const vals = { users: numOpt('users', 30, L.users), views: numOpt('views', 3, L.views), perView: numOpt('per-view', 5, L.perView), minutes: numOpt('minutes', 40, L.minutes), intervalSec: numOpt('interval', 0, L.intervalSec), days: numOpt('days', 20, L.days) };
+    const bad = Object.entries(vals).filter(([, v]) => v === null).map(([k]) => ({ users: '--users', views: '--views', perView: '--per-view', minutes: '--minutes', intervalSec: '--interval', days: '--days' })[k]);
+    if (bad.length) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: `${bad.join(', ')} 에는 0 이상 숫자를 넣어 주세요(분은 1440, 날은 31 까지).` }, { json }); return; }
+    estimate = estimateMonthly(vals);
+  }
   safeWrite(root, path.join(STATE_DIR, 'COST.md'), renderCostMd(state, { estimate }));
   if (json) { console.log(JSON.stringify({ ok: true, command: 'cost ' + sub, hosts, codeFiles: state.codeFiles, patterns: state.patterns.map(p => ({ id: p.id, title: p.title, hits: p.hits, decision: p.decision })), guards: state.guards.map(g => ({ id: g.id, name: g.name, steps: g.steps, docs: g.docs, checked: g.checked })), estimate }, null, 2)); return; }
   if (sub === 'estimate') {
     const e = estimate;
     log.title('한 달 요청 어림셈');
+    log.plain(`  넣은 값: 사용자 ${e.inputs.users}명 · 하루 ${e.inputs.views}번 열기 · 열 때 요청 ${e.inputs.perView}번 · 열어 두는 ${e.inputs.minutes}분 · 주기 조회 ${e.inputs.intervalSec ? e.inputs.intervalSec + '초마다' : '없음'} · 한 달 ${e.inputs.days}일`);
     log.plain(`  화면 열기 ${e.viewRequests.toLocaleString('ko-KR')}번 + 주기 조회 ${e.pollRequests.toLocaleString('ko-KR')}번 = 약 ${e.total.toLocaleString('ko-KR')}번`);
     log.plain(e.over ? '  100만 번을 넘어요. 주기 조회 간격을 늘리거나 같은 답은 보관하는 쪽을 먼저 봐요.' : '  100만 번 아래예요. 지금 설계로 무료·기본 요금 안에 들 가능성이 높아요.');
     log.plain(color.dim('  대략이에요. 실제 요금은 각 서비스의 사용량 화면이 정답이에요.'));
@@ -980,7 +995,8 @@ function runCostCmd() {
   const hit = state.patterns.filter(p => p.hits.length);
   log.title('서버 사용량 점검(강제 아님)');
   log.plain(`  코드 파일 ${state.codeFiles}개 · 배포하는 곳(짐작) ${hosts.join(', ') || '찾지 못함'}`);
-  if (!hit.length) log.plain('  요금을 헛쓰는 무늬를 찾지 못했어요.');
+  if (!state.codeFiles) log.plain('  살펴볼 코드 파일을 찾지 못했어요. 앱 폴더에서 실행했는지 확인해 주세요.');
+  else if (!hit.length) log.plain('  요금을 헛쓰는 무늬를 찾지 못했어요.');
   for (const p of hit) {
     log.plain(`  [${p.hits.length}곳] ${p.title} ${color.dim('(' + p.id + ')')}${p.decision ? ' · 결정: ' + p.decision.label : ''}`);
     for (const h of p.hits.slice(0, 3)) log.plain(color.dim(`      ${cleanReason(h.file)}${h.line ? ':' + h.line : ''}`));
