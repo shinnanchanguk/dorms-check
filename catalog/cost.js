@@ -163,8 +163,8 @@ export const COST_GUARDS = [
     id: 'guard.vercel', host: 'vercel', name: 'Vercel 비용 관리(Spend Management)',
     steps: [
       '팀 대시보드 Settings 의 Billing 에서 Spend Management 를 열어요.',
-      '한 달 예산을 적어요. 50%·75%·100% 에 알림이 와요.',
-      '예산을 넘으면 운영 배포를 멈추는 설정을 켜요. 예산만 적고 이걸 안 켜면 돈은 계속 나가요.',
+      'Add Budget 을 눌러 한 달 예산을 적어요. 50%·75%·100% 에 알림이 와요.',
+      '예산을 넘으면 운영 배포를 멈추는 설정(Pause production deployments)을 켜요. 예산만 적고 이걸 안 켜면 돈은 계속 나가요.',
       '확인이 몇 분 늦게 걸려서, 넘은 뒤 몇 분 동안은 요금이 더 붙을 수 있어요.',
     ],
     docs: 'https://vercel.com/docs/spend-management',
@@ -194,7 +194,7 @@ export const COST_GUARDS = [
   {
     id: 'guard.netlify', host: 'netlify', name: 'Netlify 사용량 확인',
     steps: [
-      '무료 요금제는 매달 정해진 크레딧 안에서만 돌아요. 다 쓰면 다음 달까지 기다리거나 올려야 해요.',
+      '무료 요금제는 매달 정해진 크레딧 안에서만 돌아요. 다 쓰면 다음 달까지 기다리거나, 먼저 설계와 무료 대안을 보고 그래도 안 되면 올려요.',
       'Team 의 Usage & billing 화면에서 남은 크레딧을 봐요.',
     ],
     docs: 'https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/monitor-usage-for-credit-based-plans/',
