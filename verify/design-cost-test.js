@@ -299,6 +299,11 @@ console.log('\n[시행착오 무늬] 걸리는 예 · 안 걸리는 예');
   ok('한 번에 묶은 조회는 통과', !k('src/a.ts', "const { data } = await supabase.from('comments').select('*').in('post_id', ids).limit(200)").includes('cost.one-by-one'));
   ok('반복문 안 쓰기 · 저장소 올리기는 통과', !k('src/a.ts', "for (const f of files) {\n  await supabase.storage.from('pics').upload(f.name, f)\n  await supabase.from('pics').insert({ name: f.name })\n}").includes('cost.one-by-one'));
   ok('묶음(chunk) 단위 반복은 통과', !k('src/a.ts', "for (const chunk of chunks) {\n  const { data } = await supabase.from('a').select('id').in('id', chunk)\n}").includes('cost.one-by-one'));
+  ok('겹친 반복문도 같은 줄은 한 번만', scanCostFile('src/a.ts', "for (const a of list) {\n  for (const b of a.items) {\n    const r = await fetch(b.url)\n  }\n}").filter(h => h.id === 'cost.one-by-one').length === 1);
+  ok('쪽을 나눠 읽는 반복문은 통과', !k('src/a.ts', "for (const t of tables) {\n  const { data } = await supabase.from('rows').select('id').range(offset, offset + 999)\n}").includes('cost.one-by-one'));
+  ok('정해진 횟수로 다시 해 보는 반복문은 통과', !k('src/a.ts', "for (const delay of [1000, 2000]) {\n  await sleep(delay)\n  const r = await fetch(u)\n}").includes('cost.one-by-one'));
+  ok('바깥 주소로 하나씩 보내는 요청은 통과', !k('src/a.ts', "for (const t of tokens) {\n  await fetch('https://push.example.com/send', { method: 'POST', body: t })\n}").includes('cost.one-by-one'));
+  ok('걸린 줄은 실제 조회가 있는 줄', scanCostFile('src/a.ts', "for (const p of posts) {\n  await wait(1)\n  const r = await fetch('/api/x/' + p.id)\n}").find(h => h.id === 'cost.one-by-one')?.line === 3);
   // 1,000줄 잘림
   ok('limit 5000 은 잘림 경고', k('src/a.ts', "const { data } = await supabase.from('students').select('id').limit(5000)").includes('cost.row-cap'));
   ok('range(0, 9999) 도 경고', k('src/a.ts', "await supabase.from('logs').select('id').range(0, 9999)").includes('cost.row-cap'));
@@ -310,6 +315,7 @@ console.log('\n[시행착오 무늬] 걸리는 예 · 안 걸리는 예');
   ok('정적 파일을 비킨 matcher 는 통과', !k('middleware.ts', "export function middleware(req) {}\nexport const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] }").includes('cost.gate-all'));
   ok('문지기가 아닌 같은 이름 파일은 matcher 를 묻지 않음', !k('utils/supabase/middleware.ts', "export async function updateSession(request) { return NextResponse.next() }").includes('cost.gate-all'));
   ok('문지기 안 시간 한도 없는 로그인 확인', k('utils/supabase/middleware.ts', "export async function updateSession(request) {\n  const { data } = await supabase.auth.getUser()\n}").includes('cost.gate-no-timeout'));
+  ok('주석에 timeout 이라고만 적은 것은 한도가 아님', k('middleware.ts', "export const config = { matcher: ['/app/:path*'] }\n// no timeout here\nexport async function middleware(req) {\n  const { data } = await supabase.auth.getUser()\n}").includes('cost.gate-no-timeout'));
   ok('시간 한도가 있으면 통과', !k('middleware.ts', "export const config = { matcher: ['/app/:path*'] }\nexport async function middleware(req) {\n  const res = await fetch(url, { signal: AbortSignal.timeout(2500) })\n}").includes('cost.gate-no-timeout'));
   // 사람마다 다른 답 보관
   ok('쿠키를 읽는 경로에 s-maxage', k('app/api/me/route.ts', "import { cookies } from 'next/headers'\nexport async function GET() {\n  const c = cookies()\n  return Response.json(me, { headers: { 'Cache-Control': 'public, s-maxage=60' } })\n}").includes('cost.cache-personal'));
@@ -323,6 +329,7 @@ console.log('\n[시행착오 무늬] 걸리는 예 · 안 걸리는 예');
   // 검색
   ok("앞에 % 가 붙는 ilike", k('src/a.ts', "q = q.ilike('name', `%${word}%`)").includes('cost.search-scan'));
   ok('or 안의 ilike', k('src/a.ts', "q.or(`name.ilike.%${w}%,number.ilike.%${w}%`)").includes('cost.search-scan'));
+  ok('이미 상한을 둔 검색은 통과', !k('src/a.ts', "q = q.ilike('name', `%${word}%`).limit(20)").includes('cost.search-scan'));
   ok('앞에서부터 맞추는 검색은 통과', !k('src/a.ts', "q = q.ilike('name', `${word}%`)").includes('cost.search-scan'));
   // 학교 공유 주소
   ok('브라우저 코드의 깃허브 API', k('src/lib/releases.ts', "const r = await fetch('https://api.github.com/repos/o/r/releases/latest')").includes('cost.shared-ip-api'));
@@ -333,12 +340,15 @@ console.log('\n[시행착오 무늬] 걸리는 예 · 안 걸리는 예');
   ok('누를 때 불러오면 통과', !k('src/Export.tsx', "async function save() { const XLSX = await import('xlsx') }").includes('cost.heavy-import'));
   ok('3D 묶음은 진입 파일에서만 짚음', k('src/main.tsx', "import * as THREE from 'three'").includes('cost.heavy-import') && !k('src/scene/Stage.tsx', "import * as THREE from 'three'").includes('cost.heavy-import'));
   ok('서버 경로의 엑셀 묶음은 통과', !k('app/api/export/route.ts', "import ExcelJS from 'exceljs'").includes('cost.heavy-import'));
+  ok('명령줄 도구 · 서버 전용 파일의 엑셀 묶음은 통과', !k('lib/export.mjs', "import ExcelJS from 'exceljs'").includes('cost.heavy-import') && !k('src/server/xls.ts', "import 'server-only'\nimport * as XLSX from 'xlsx'").includes('cost.heavy-import'));
+  ok('서버에서만 도는 화면 파일은 통과, use client 면 짚음', !k('src/app/report/page.tsx', "import ExcelJS from 'exceljs'").includes('cost.heavy-import') && k('src/app/report/Export.tsx', "'use client'\nimport ExcelJS from 'exceljs'").includes('cost.heavy-import'));
   ok('타입만 가져오면 통과', !k('src/a.ts', "import type { WorkBook } from 'xlsx'").includes('cost.heavy-import'));
   // 끝없는 애니메이션
   const css = '@keyframes glow { 0% { box-shadow: 0 0 2px red } 100% { box-shadow: 0 0 9px red } }\n.a { animation: glow 2s ease infinite }\n@keyframes spin { to { transform: rotate(360deg) } }\n.b { animation: spin 1s linear infinite }\n@keyframes once { to { width: 10px } }\n.c { animation: once 1s }';
   const an = scanCostFile('src/app.css', css).filter(h => h.id === 'cost.anim-busy');
   ok('그림자를 바꾸는 끝없는 애니메이션만 짚음', an.length === 1 && an[0].note.includes('glow'));
   ok('iteration-count 로 따로 적은 infinite', scanCostFile('src/b.css', '@keyframes drift { to { background-position: 100% 0 } }\n.x { animation-name: drift; animation-duration: 3s; animation-iteration-count: infinite; }').some(h => h.id === 'cost.anim-busy'));
+  ok('같은 이름을 다시 정의하면 뒤의 것을 따름', !scanCostFile('src/c.css', '@keyframes f { to { width: 9px } }\n@keyframes f { to { opacity: 0 } }\n.x { animation: f 1s infinite }').some(h => h.id === 'cost.anim-busy'));
   ok('화면 파일 안의 style 도 봄', k('src/Card.vue', '<style>\n@keyframes pulse { 50% { filter: blur(2px) } }\n.p { animation: pulse 1s infinite }\n</style>').includes('cost.anim-busy'));
   // 두 길 배포 · 일부러 둔 자리
   ok('package.json 의 vercel --prod', k('package.json', '{\n  "scripts": {\n    "deploy": "git push && vercel --prod"\n  }\n}').includes('cost.double-deploy'));
@@ -360,6 +370,10 @@ console.log('\n[시행착오 무늬] 저장소 전체로 보는 것');
   const two = project({ 'package.json': '{\n  "scripts": {\n    "ship": "vercel --prod"\n  }\n}', 'src/a.ts': 'x' });
   ok('명령 배포를 짚음', scanCost(two).found.some(h => h.id === 'cost.double-deploy'));
   const one = project({ 'package.json': '{\n  "scripts": {\n    "ship": "vercel --prod"\n  }\n}', 'vercel.json': '{ "git": { "deploymentEnabled": false } }', 'src/a.ts': 'x' });
+  const branch = project({ 'package.json': '{\n  "scripts": {\n    "ship": "vercel --prod"\n  }\n}', 'vercel.json': '{ "git": { "deploymentEnabled": { "main": false } } }', 'src/a.ts': 'x' });
+  ok('운영 가지의 자동 배포만 꺼 둔 저장소도 짚지 않음', !scanCost(branch).found.some(h => h.id === 'cost.double-deploy'));
+  const other = project({ 'package.json': '{\n  "scripts": {\n    "ship": "vercel --prod"\n  }\n}', 'vercel.json': '{ "git": { "deploymentEnabled": { "preview-x": false } } }', 'src/a.ts': 'x' });
+  ok('다른 가지만 꺼 둔 저장소는 짚음', scanCost(other).found.some(h => h.id === 'cost.double-deploy'));
   ok('깃 자동 배포를 꺼 둔 저장소는 짚지 않음', !scanCost(one).found.some(h => h.id === 'cost.double-deploy'));
   const app = project({ 'package.json': '{ "devDependencies": { "@tauri-apps/cli": "2.0.0" } }', 'src-tauri/tauri.conf.json': '{}', 'public/pack/a.bin': Buffer.alloc(30 * 1024 * 1024), 'public/pack/b.bin': Buffer.alloc(25 * 1024 * 1024), 'src/styles.css': '.a{color:red}' });
   const sc = scanCost(app);
@@ -373,6 +387,7 @@ console.log('\n[시행착오 무늬] 남이 준 저장소에서도 안전하게'
 {
   // 시간은 기계마다 튀므로 넉넉하게 잡는다(고치기 전에는 한 줄에 2.7초가 걸렸다).
   const timed = f => { const t0 = Date.now(); f(); return Date.now() - t0; };
+  ok('아주 긴 Link 줄도 바로 끝남', timed(() => scanCostFile('src/a.tsx', "import Link from 'next/link'\n" + '<Link '.repeat(40000))) < 3000);
   ok('아주 긴 package.json 줄도 바로 끝남', timed(() => scanCostFile('package.json', '"a": "' + 'vercel '.repeat(30000))) < 2000);
   ok('아주 긴 for 줄도 바로 끝남', timed(() => scanCostFile('src/a.ts', 'for (const ' + 'a ,'.repeat(60000))) < 2000);
   ok('닫히지 않은 키프레임 10만 개도 바로 끝남', timed(() => scanCostFile('src/a.css', '@keyframes a{'.repeat(100000))) < 2000);

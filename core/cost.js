@@ -30,11 +30,13 @@ const STYLE = /\.(css|scss|sass|less)$/i;
 const GATE_FILE = /(^|\/)(middleware|proxy)\.(js|ts|mjs)$/;
 const GATE_ROOT = /^(src\/)?(middleware|proxy)\.(js|ts|mjs)$/;
 const GATE_CALL = /\bawait\s+fetch\s*\(|\.auth\.(getUser|getSession|getClaims)\s*\(|\.from\s*\(\s*['"`]|\.rpc\s*\(/;
-const HAS_LIMIT = /AbortSignal|AbortController|Promise\.race|timeout/i;
+const HAS_LIMIT = /AbortSignal\.timeout|AbortController|Promise\.race|\bsetTimeout\s{0,4}\(|\bwithTimeout\s{0,4}\(|\btimeout\s{0,4}:/;
 const LOOP_HEAD = /\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s[^()=;]{1,120}\s(?:of|in)\s|\.(?:forEach|map)\(\s*async\b/;
 // 읽기만 본다(쓰기 · 저장소 · 함수 호출을 차례로 하는 반복문은 흔하고 정당하다).
 const LOOP_CALL = /\bfetch\s*\(|\.from\s*\(\s*['"`][\w-]+['"`]\s*\)\s*\.select\s*\(|\bgetDocs?\s*\(|\baxios\.get\s*\(/;
-const LOOP_BATCH = /\b(chunk|batch|page|slice)\w*\b/i;
+const LOOP_BATCH = /\b(chunk|batch|page|slice)\w*\b|\sof\s+\[/i;
+// 쪽 나누기(.range · offset · cursor)와 바깥 주소로 보내는 요청(푸시 · 메일처럼 묶을 수 없는 것)은 뺀다.
+const LOOP_PAGED = /\.range\s{0,4}\(|\boffset\b|\bcursor\b|\bfetch\s{0,4}\(\s{0,4}['"`]https?:/i;
 const READS_USER = /\bcookies\(\s{0,8}\)|\.cookies\b|\bheaders\(\s{0,8}\)\s{0,8}\)?\s{0,8}\.get\(\s{0,8}['"](?:authorization|Authorization|cookie|Cookie)['"]|\.headers\.(?:get\(\s{0,8}['"](?:authorization|Authorization|cookie|Cookie)['"]|authorization\b|cookie\b)|auth\.(?:getUser|getSession|getClaims)\s{0,8}\(|getServerSession\s{0,8}\(|currentUser\s{0,8}\(/;
 const HEAVY_LATE = new Set(['xlsx', 'exceljs', 'jspdf', 'html2canvas', 'html2pdf.js', 'pdf-lib', 'docx', 'jszip', 'pptxgenjs', 'tesseract.js', '@ffmpeg/ffmpeg']);
 const HEAVY_CORE = new Set(['three', '@react-three/fiber', 'chart.js', 'echarts', 'plotly.js', 'plotly.js-dist', 'mermaid', 'monaco-editor', '@monaco-editor/react', 'pdfjs-dist']);
@@ -66,7 +68,7 @@ export function busyAnimations(text) {
     const stop = Math.min(text.length, re.lastIndex + 4000);
     for (; k < stop && depth > 0; k++) { const c = text[k]; if (c === '{') depth++; else if (c === '}') depth--; }
     const props = [...text.slice(re.lastIndex, k).matchAll(/(?:^|[;{\s])([a-z][a-z-]{0,40})\s*:/g)].map(x => x[1]).filter(q => !CHEAP_ANIM.has(q));
-    if (props.length) frames.set(m[1], [...new Set(props)].slice(0, 4));
+    if (props.length) frames.set(m[1], [...new Set(props)].slice(0, 4)); else frames.delete(m[1]);
     re.lastIndex = k;
   }
   if (!frames.size) return [];
@@ -144,6 +146,9 @@ export function scanCostFile(file, text) {
   }
   if (!CODE.test(file) || SKIP.test(file)) return out;
   const callsServer = CALLS.test(text), stops = STOPS.test(text);
+  const loopSeen = new Set();
+  // Next.js app 폴더의 화면 파일은 'use client' 가 없으면 서버에서만 돈다.
+  const serverComponent = /(^|\/)app\//.test(file) && /\.[jt]sx?$/.test(file) && !/^\s*['"]use client['"]/m.test(text);
   const usesLink = /from\s+['"]next\/link['"]/.test(text);
   const isRoute = /\/(route|\+server)\.[jt]s$/.test(file) || /(^|\/)api\//.test(file);
   const isServer = /^\s*['"]use server['"]/m.test(text) || /\.server\.[jt]sx?$/.test(file);
@@ -164,23 +169,30 @@ export function scanCostFile(file, text) {
     if (/getDocs\(\s*collection\(/.test(l)) push('cost.load-all', i, l.trim());
     const raw = l; l = cut(l);
     if (LOOP_HEAD.test(l) && !LOOP_BATCH.test(l)) {
-      if (/\bawait\b/.test(l) && !/\.storage\b/.test(l) && LOOP_CALL.test(l)) push('cost.one-by-one', i, l.trim());
+      const hit = (j, b) => { if (!loopSeen.has(j)) { loopSeen.add(j); push('cost.one-by-one', j, b.trim()); } };
+      if (/\bawait\b/.test(l) && !/\.storage\b/.test(l) && !LOOP_PAGED.test(l) && LOOP_CALL.test(l)) hit(i, l);
       else {
         const indent = l.match(/^\s*/)[0].length;
         for (let j = i + 1; j < Math.min(lines.length, i + 14); j++) {
           const b = cut(lines[j]); if (!b.trim()) continue;
           if (b.match(/^\s*/)[0].length <= indent) break;
-          if (/\bawait\b/.test(b) && !/\.storage\b/.test(b) && LOOP_CALL.test(`${b} ${cut(lines[j + 1] || '').trim()}`.replace(/\)\s+\./g, ').'))) { push('cost.one-by-one', j, b.trim()); break; }
+          if (LOOP_HEAD.test(b)) break; // 안쪽 반복문은 그 줄에서 따로 본다
+          if (!/\bawait\b/.test(b) || /\.storage\b/.test(b)) continue;
+          // 다음 줄로 이어지는 체인(.from(...) 다음 줄의 .select)만 붙여 본다.
+          const next = cut(lines[j + 1] || '').trim();
+          const whole = next.startsWith('.') ? `${b}${next}` : b;
+          if (LOOP_PAGED.test(whole) || LOOP_PAGED.test(cut(lines[j + 2] || ''))) break;
+          if (LOOP_CALL.test(whole)) { hit(j, b); break; }
         }
       }
     }
-    if (SEARCH_SCAN.test(l)) push('cost.search-scan', i, l.trim());
+    if (SEARCH_SCAN.test(l) && !/\.(limit|range|single|maybeSingle)\s{0,4}\(/.test(`${l} ${cut(lines[i + 1] || '')} ${cut(lines[i + 2] || '')}`)) push('cost.search-scan', i, l.trim());
     if (usesSupabase) {
       const cap = l.match(/\.limit\(\s*(\d[\d_]*)\s*\)/) || l.match(/\.range\(\s*0\s*,\s*(\d[\d_]*)\s*\)/);
       if (cap && Number(cap[1].replace(/_/g, '')) > 1000) push('cost.row-cap', i, l.trim());
     }
     if (inBrowser && SHARED_IP_API.test(l) && !/^\s*(\/\/|\*)/.test(l)) push('cost.shared-ip-api', i, l.trim());
-    if (!isRoute && !isServer) {
+    if (inBrowser && !serverComponent) {
       const im = l.match(/^\s*import\s+(?!type\b)[^'"]*?from\s+['"]([^'"./][^'"]*)['"]/) || l.match(/^\s*import\s+['"]([^'"./][^'"]*)['"]/);
       if (im) { const name = pkgBase(im[1]); if (HEAVY_LATE.has(name) || (HEAVY_CORE.has(name) && ENTRY.test(file))) push('cost.heavy-import', i, name); }
     }
@@ -195,13 +207,13 @@ export function scanCostFile(file, text) {
       if (!/\bmatcher\b/.test(text)) push('cost.gate-all', Math.max(0, lines.findIndex(l => /\bexport\b/.test(l))), 'matcher 없음');
       else if (wide >= 0) push('cost.gate-all', wide, lines[wide].trim());
     }
-    if (!HAS_LIMIT.test(text)) { const i = lines.findIndex(l => GATE_CALL.test(cut(l))); if (i >= 0) push('cost.gate-no-timeout', i, lines[i].trim()); }
+    if (!lines.some(l => !/^\s*(\/\/|\*|\/\*)/.test(l) && HAS_LIMIT.test(cut(l)))) { const i = lines.findIndex(l => GATE_CALL.test(cut(l))); if (i >= 0) push('cost.gate-no-timeout', i, lines[i].trim()); }
   }
   if (isRoute && !/\bprivate\b/.test(text) && lines.some(l => READS_USER.test(cut(l)))) { const i = lines.findIndex(l => /s-maxage\s*=\s*[1-9$]/.test(l)); if (i >= 0) push('cost.cache-personal', i, lines[i].trim()); }
   if (DATA_URL.test(text) && !TO_STORAGE.test(text) && !/qrcode/i.test(text)) { const i = lines.findIndex(l => DB_WRITE.test(l)); if (i >= 0) push('cost.data-url-db', i, lines[i].trim()); }
   for (const a of busyAnimations(text)) push('cost.anim-busy', a.index, `${a.name}: ${a.props.join(', ')}`);
   if (usesLink) {
-    for (const m of text.matchAll(/<Link\b([^>]*)>/g)) {
+    for (const m of text.matchAll(/<Link\b([^>]{0,2000})>/g)) {
       if (/\bprefetch\b/.test(m[1]) || /\{\s*\.\.\./.test(m[1])) continue;
       push('cost.link-prefetch', text.slice(0, m.index).split('\n').length - 1, m[0].replace(/\s+/g, ' '));
     }
@@ -244,7 +256,7 @@ export function scanCost(root) {
     const extra = r === 'package.json' || (STYLE.test(r) && !SKIP.test(r));
     if (!(extra || path.basename(r) === 'vercel.json' || /\.github\/workflows\//.test(r) || (CODE.test(r) && !SKIP.test(r)))) continue;
     const text = read(f); if (text == null) continue;
-    if (r === 'vercel.json' && /"deploymentEnabled"\s*:\s*false/.test(text)) gitDeployOff = true;
+    if (r === 'vercel.json') { try { const de = JSON.parse(text)?.git?.deploymentEnabled; if (de === false || (de && typeof de === 'object' && ['main', 'master', '*', '**'].some(b => de[b] === false))) gitDeployOff = true; } catch { /* 건너뜀 */ } }
     if (r === 'vercel.json') { try { for (const c of JSON.parse(text).crons || []) { const cp = typeof c?.path === 'string' ? c.path.split('?')[0].replace(/\/+$/, '') : ''; if (/^\/[\w\-./\[\]]{1,200}$/.test(cp) && !cp.includes('..')) cronPaths.push(cp); } } catch { /* 건너뜀 */ } }
     if (!extra) { codeFiles++; if (codePaths.length < 4000) codePaths.push(r); }
     found.push(...scanCostFile(r, text));

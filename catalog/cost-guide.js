@@ -278,7 +278,7 @@ export const GUIDE_ITEMS = [
     free: ['무료(Hobby)는 하루 배포 100번까지예요. 넘으면 다음 날까지 올릴 수 없으니, 행사 전날 연달아 올리지 않게 모아서 올려요.'],
     steps: [
       { say: '깃허브에 올리면 저절로 배포되는 설정을 쓰고 있다면 명령(vercel --prod)으로는 올리지 않아요. 둘 중 하나만 써요.' },
-      { open: 'https://vercel.com/dashboard', label: 'Vercel 대시보드 화면', button: '유료(Pro)라면 프로젝트 → Settings → Build and Deployment → On-Demand Concurrent Builds 를 "Run up to one build per branch"로 바꾸고 Save(연달아 올린 것 가운데 마지막 것만 빌드해요)' },
+      { open: 'https://vercel.com/dashboard', label: 'Vercel 대시보드 화면', button: '유료(Pro)라면 프로젝트 → Settings → Build and Deployment → On-Demand Concurrent Builds 를 "Run up to one build per branch"로 바꾸고 Save(가지마다 한 번에 하나씩만 빌드해요)' },
       { say: '미리보기가 필요 없는 가지는 vercel.json 의 "git": { "deploymentEnabled": { "가지이름": false } } 로 자동 배포를 꺼요. 같은 빌드 실패가 두 번 나면 손으로 다시 올리지 말고 원인을 고치거나 올리기 전 검사를 만들어요.' },
     ],
     docs: 'https://vercel.com/docs/builds/managing-builds',
