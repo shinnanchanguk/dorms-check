@@ -43,7 +43,8 @@ function readManifest(root) {
 }
 
 export function hookCommand(file) { return `node "$CLAUDE_PROJECT_DIR/${file}"`; }
-const isOurHook = (h, file) => h && typeof h.command === 'string' && h.command.includes(file);
+// 우리가 넣은 명령과 글자까지 같은 것만 우리 훅으로 본다(경로가 주석 등에 들어 있기만 한 다른 명령을 우리 것으로 세지 않는다).
+const isOurHook = (h, file) => h && typeof h.command === 'string' && h.command.trim() === hookCommand(file);
 
 // settings.json: 없으면 {}, 깨졌거나 읽을 수 없으면 null(건드리지 않는다).
 function readSettings(root) {

@@ -49,6 +49,9 @@ try {
   const data = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
   if (data.tool_name === 'Bash') kind = classify(data.tool_input?.command);
   if (typeof data.cwd === 'string' && data.cwd) cwd = data.cwd;
+  // git -C <경로> 로 다른 저장소를 가리키면 그 저장소에 가지를 남긴다.
+  const c = String(data.tool_input?.command || '').match(/\bgit\s+-C\s+("[^"]{1,300}"|'[^']{1,300}'|[^\s;&|]{1,300})/);
+  if (kind && c) { const p = path.resolve(cwd, c[1].replace(/^["']|["']$/g, '')); try { if (fs.statSync(p).isDirectory()) cwd = p; } catch { /* 그대로 */ } }
 } catch { kind = null; }
 
 if (kind === 'db') {

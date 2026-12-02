@@ -46,7 +46,8 @@ try {
   }
   if (!changed || reviewed) process.exit(0);
   fs.mkdirSync(flagDir, { recursive: true, mode: 0o700 });
-  if (fs.lstatSync(flagDir).isSymbolicLink()) process.exit(0);
+  const fd = fs.lstatSync(flagDir);
+  if (fd.isSymbolicLink() || (typeof process.getuid === 'function' && fd.uid !== process.getuid())) process.exit(0);
   fs.writeFileSync(flag, '', { flag: 'wx', mode: 0o600 });
   process.stdout.write(JSON.stringify({
     decision: 'block',

@@ -53,7 +53,7 @@ const SAFE_ENV = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1', npm_
 function run(cmd, args, opts = {}) {
   const exe = path.isAbsolute(cmd) ? cmd : resolveExe(cmd);
   if (!exe) return { error: new Error('not found'), status: null, stdout: '', stderr: '' };
-  return spawnSync(exe, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: opts.timeout || 180000, windowsHide: true, env: SAFE_ENV, shell: false });
+  return spawnSync(exe, args, { cwd: opts.cwd || ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: opts.timeout || 180000, windowsHide: true, env: opts.env || SAFE_ENV, shell: false });
 }
 const have = cmd => { const r = run(cmd, ['--version'], { timeout: 15000 }); return !r.error && r.status === 0; };
 // npx 는 지금 돌고 있는 node 옆의 npm 에서 찾아 node 로 직접 돌린다(셸 · npx.cmd 를 거치지 않는다).
@@ -90,7 +90,11 @@ head('도름스체크 scan (코드만)');
 {
   const cli = npxCli();
   const scanArgs = ['-y', DCHECK_URL, 'scan', '--code-only', '--json'];
-  const r = cli ? run(process.execPath, [cli, ...scanArgs], { timeout: 240000 }) : WIN ? { stdout: '' } : run('npx', scanArgs, { timeout: 240000 });
+  // npx 는 빈 임시 폴더에서 띄운다. 이 저장소를 현재 폴더로 띄우면 npm 이 저장소의 .npmrc(script-shell · 프록시 등)를 읽어
+  // 남이 준 저장소가 내 컴퓨터에서 명령을 돌릴 수 있다. 점검할 폴더는 DCHECK_ROOT 로 넘긴다.
+  const blank = fs.mkdtempSync(path.join(os.tmpdir(), 'dcheck-npx-'));
+  const r = cli ? run(process.execPath, [cli, ...scanArgs], { timeout: 240000, cwd: blank, env: { ...SAFE_ENV, DCHECK_ROOT: ROOT_REAL } }) : WIN ? { stdout: '' } : run('npx', scanArgs, { timeout: 240000, cwd: blank, env: { ...SAFE_ENV, DCHECK_ROOT: ROOT_REAL } });
+  try { fs.rmSync(blank, { recursive: true, force: true }); } catch { /* 빈 폴더 */ }
   let parsed = null;
   try { parsed = JSON.parse(String(r.stdout || '').slice(String(r.stdout || '').indexOf('{'))); } catch { /* 아래에서 처리 */ }
   if (parsed && Array.isArray(parsed.results)) {

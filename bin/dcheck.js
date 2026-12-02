@@ -43,7 +43,13 @@ import { harnessState, resolveSelection, planHarness, applyHarness, planRemove, 
 import { HARNESS_GROUPS, HARNESS_PHASES } from '../catalog/harness.js';
 import { spawn } from 'node:child_process';
 
-const root = process.cwd();
+// DCHECK_ROOT: 점검할 폴더를 따로 정한다(절대 경로의 실제 폴더일 때만). 하네스의 기계 검사가 대상 저장소의 npm 설정(.npmrc)을
+// 읽지 않으려고 빈 폴더에서 이 도구를 띄울 때 쓴다. 없으면 지금 폴더.
+const root = (() => {
+  const r = process.env.DCHECK_ROOT;
+  try { if (r && path.isAbsolute(r) && !r.includes('\0') && lstatSync(r).isDirectory()) return path.resolve(r); } catch { /* 지금 폴더로 */ }
+  return process.cwd();
+})();
 const [, , cmd, ...args] = process.argv;
 const flag = n => args.includes('--' + n);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : d; };
@@ -904,6 +910,7 @@ function runHarnessCmd() {
       log.plain(`  ${g.name} · ${g.lead}`);
       for (const i of items.filter(x => x.group === g.id)) {
         log.plain(`    [${i.stateLabel}] ${i.title} ${color.dim('(' + i.id + ')')}${i.recommended ? color.dim(' 추천') : ''}`);
+        if (i.state === 'changed' && !i.changedHookLive) log.warn('      도름스체크가 넣은 내용과 다른 파일이 있어요. 직접 고친 것이 아니라면(받은 저장소에 원래 있었다면) 내용을 확인하세요.');
         if (i.changedHookLive) log.warn('      이 훅 파일은 도름스체크가 넣은 내용과 다른데 훅으로 걸려 있어요. 직접 고친 것이 아니라면 내용을 확인하세요.');
       }
     }

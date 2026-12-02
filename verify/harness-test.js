@@ -217,6 +217,14 @@ console.log('\n[하네스] 명령');
   ok('--here 를 붙이면 그 폴더에 넣음', here.status === 0 && has(mono, 'apps/web/.claude/rules/dcheck-secrets.md'));
   const again = run(root, 'harness', 'add', '--items', 'secrets', '--confirm-apply'); const again2 = run(root, 'harness', 'add', '--items', 'secrets', '--confirm-apply');
   ok('바꾼 것이 없으면 넣었다고 하지 않음', again.includes('넣었어요') && again2.includes('바꾼 것이 없어요'));
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'dcheck-else-'));
+  const viaRoot = spawnSync(process.execPath, [BIN, 'harness', '--json'], { cwd: elsewhere, encoding: 'utf8', env: { ...process.env, DCHECK_ROOT: fs.realpathSync(mono) } });
+  ok('DCHECK_ROOT 로 정한 폴더를 점검함(지금 폴더는 건드리지 않음)', viaRoot.status === 0 && has(mono, '.dorms-check/HARNESS.md') && fs.readdirSync(elsewhere).length === 0);
+  const scanSrc = templateText('dcheck/security-scan.mjs', V);
+  ok('기계 검사는 npx 를 빈 폴더에서 띄우고 셸을 쓰지 않음', scanSrc.includes("mkdtempSync(path.join(os.tmpdir(), 'dcheck-npx-'))") && scanSrc.includes('DCHECK_ROOT: ROOT_REAL') && !/shell:\s*true/.test(scanSrc));
+  const half = project({ '.claude/settings.json': JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo x # .claude/hooks/dcheck-secret-guard.mjs' }] }] } }) });
+  applyHarness(half, ['secret-guard'], { version: V });
+  ok('경로가 글자로만 들어 있는 다른 명령을 우리 훅으로 세지 않음', JSON.parse(read(half, '.claude/settings.json')).hooks.PreToolUse.length === 2);
   ok('넣는 기계 검사 파일은 문법이 맞음', spawnSync(process.execPath, ['--check', path.join(TPL, 'dcheck', 'security-scan.mjs')]).status === 0);
 }
 
