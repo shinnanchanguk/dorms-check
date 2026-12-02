@@ -31,7 +31,7 @@ const GATE_FILE = /(^|\/)(middleware|proxy)\.(js|ts|mjs)$/;
 const GATE_ROOT = /^(src\/)?(middleware|proxy)\.(js|ts|mjs)$/;
 const GATE_CALL = /\bawait\s+fetch\s*\(|\.auth\.(getUser|getSession|getClaims)\s*\(|\.from\s*\(\s*['"`]|\.rpc\s*\(/;
 const HAS_LIMIT = /AbortSignal|AbortController|Promise\.race|timeout/i;
-const LOOP_HEAD = /\bfor\s*(await\s*)?\(\s*(const|let|var)\s+[\w${}\[\],\s]+\s+(of|in)\b|\.(forEach|map)\(\s*async\b/;
+const LOOP_HEAD = /\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s[^()=;]{1,120}\s(?:of|in)\s|\.(?:forEach|map)\(\s*async\b/;
 // 읽기만 본다(쓰기 · 저장소 · 함수 호출을 차례로 하는 반복문은 흔하고 정당하다).
 const LOOP_CALL = /\bfetch\s*\(|\.from\s*\(\s*['"`][\w-]+['"`]\s*\)\s*\.select\s*\(|\bgetDocs?\s*\(|\baxios\.get\s*\(/;
 const LOOP_BATCH = /\b(chunk|batch|page|slice)\w*\b/i;
@@ -44,34 +44,42 @@ const DATA_URL = /\.toDataURL\s*\(|\breadAsDataURL\s*\(/;
 const DB_WRITE = /\.(insert|upsert)\s*\(|\.from\(\s*['"`][\w-]+['"`]\s*\)\s*\.update\s*\(|\b(setDoc|addDoc|updateDoc)\s*\(/;
 const TO_STORAGE = /\.upload\s*\(|\buploadBytes\w*\s*\(|\buploadString\s*\(/;
 const SHARED_IP_API = /https:\/\/api\.github\.com\//;
-const DEPLOY_CMD = /\b(vercel|netlify)\s+(deploy\s+)?[^"'\n]*--prod\b|amondnet\/vercel-action|netlify\/actions\/cli/;
+const DEPLOY_CMD = /\b(?:vercel|netlify)\s[^"'\n]{0,160}--prod\b|amondnet\/vercel-action|netlify\/actions\/cli/;
 const CHEAP_ANIM = new Set(['transform', 'opacity', 'translate', 'rotate', 'scale', 'offset-distance', 'animation-timing-function']);
 const CRON_GUARD = /CRON_SECRET|authorization|x-vercel-cron|\b\w*(auth|secret|verif|guard|require|assert)\w*\s*\(/i;
 const BUNDLED = /^(public|static|resources|src-tauri\/(resources|assets|icons))\//;
 const BIG_INSTALLER = 50 * 1024 * 1024;
 
+const cut = t => (t.length > 2000 ? t.slice(0, 2000) : t);
 const pkgBase = name => (name.startsWith('@') ? name.split('/').slice(0, 2).join('/') : name.split('/')[0]);
 
 // 끝없이 도는 애니메이션 가운데 위치·투명도 밖의 속성을 바꾸는 것. [{ index, name, props }]
+// 남이 준 파일을 읽으므로 일의 양에 상한을 둔다(키프레임 300개 · 본문 4000자 · 선언 2000개 · 걸린 곳 50개).
 export function busyAnimations(text) {
   if (!text.includes('@keyframes')) return [];
   const frames = new Map();
-  const re = /@keyframes\s+([\w-]+)\s*\{/g;
-  let m;
-  while ((m = re.exec(text))) {
+  const re = /@keyframes\s+([\w-]{1,80})\s*\{/g;
+  let m, seen = 0;
+  while ((m = re.exec(text)) && seen++ < 300) {
     let depth = 1, k = re.lastIndex;
     const stop = Math.min(text.length, re.lastIndex + 4000);
     for (; k < stop && depth > 0; k++) { const c = text[k]; if (c === '{') depth++; else if (c === '}') depth--; }
-    const props = [...text.slice(re.lastIndex, k).matchAll(/(?:^|[;{\s])([a-z][a-z-]*)\s*:/g)].map(x => x[1]).filter(q => !CHEAP_ANIM.has(q));
+    const props = [...text.slice(re.lastIndex, k).matchAll(/(?:^|[;{\s])([a-z][a-z-]{0,40})\s*:/g)].map(x => x[1]).filter(q => !CHEAP_ANIM.has(q));
     if (props.length) frames.set(m[1], [...new Set(props)].slice(0, 4));
+    re.lastIndex = k;
   }
   if (!frames.size) return [];
+  const nl = []; for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) nl.push(i);
+  const lineAt = pos => { let lo = 0, hi = nl.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (nl[mid] < pos) lo = mid + 1; else hi = mid; } return lo; };
   const hits = [];
+  let decls = 0;
   for (const d of text.matchAll(/animation(-name)?\s*:\s*([^;{}]{1,300})/g)) {
+    if (decls++ >= 2000 || hits.length >= 50) break;
     let forever = /\binfinite\b/.test(d[2]);
-    if (!forever && d[1]) { const end = text.indexOf('}', d.index); const start = text.lastIndexOf('{', d.index); forever = /animation-iteration-count\s*:\s*infinite/.test(text.slice(Math.max(0, start), end < 0 ? d.index + 600 : end)); }
+    // animation-name 과 iteration-count 를 따로 적은 경우: 같은 규칙 안(앞뒤 600자)에서만 찾는다.
+    if (!forever && d[1]) forever = /animation-iteration-count\s*:\s*infinite/.test(text.slice(Math.max(0, d.index - 600), d.index + 600));
     if (!forever) continue;
-    for (const [name, props] of frames) if (new RegExp(`(^|[\\s,])${name}([\\s,]|$)`).test(d[2])) hits.push({ index: text.slice(0, d.index).split('\n').length - 1, name, props });
+    for (const word of d[2].split(/[\s,]+/)) { const props = frames.get(word); if (props) { hits.push({ index: lineAt(d.index), name: word, props }); break; } }
   }
   return hits;
 }
@@ -122,11 +130,11 @@ export function scanCostFile(file, text) {
     return out;
   }
   if (/\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-    lines.forEach((l, i) => { const m = l.match(/cron:\s*['"]([^'"]+)['"]/); if (m) { const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/([1-9]|1[0-4])$/.test(minute)) push('cost.cron-frequent', i, m[1]); } if (DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
+    lines.forEach((l, i) => { const m = l.match(/cron:\s*['"]([^'"]+)['"]/); if (m) { const minute = m[1].trim().split(/\s+/)[0]; if (minute === '*' || /^\*\/([1-9]|1[0-4])$/.test(minute)) push('cost.cron-frequent', i, m[1]); } if (DEPLOY_CMD.test(cut(l))) push('cost.double-deploy', i, cut(l).trim()); });
     return out;
   }
   if (file === 'package.json') {
-    lines.forEach((l, i) => { if (/^\s*"[^"]+"\s*:\s*"/.test(l) && DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
+    lines.forEach((l, i) => { l = cut(l); if (/^\s*"[^"]{1,200}"\s*:\s*"/.test(l) && DEPLOY_CMD.test(l)) push('cost.double-deploy', i, l.trim()); });
     return out;
   }
   if (STYLE.test(file)) {
@@ -153,14 +161,15 @@ export function scanCostFile(file, text) {
       if (!/\.(limit|range|single|maybeSingle|eq|in|match|filter|neq|gt|gte|lt|lte|like|ilike|is|textSearch|or|contains)\s*\(|head\s*:\s*true|count\s*:/.test(near)) push('cost.load-all', i, l.trim());
     }
     if (/getDocs\(\s*collection\(/.test(l)) push('cost.load-all', i, l.trim());
+    const raw = l; l = cut(l);
     if (LOOP_HEAD.test(l) && !LOOP_BATCH.test(l)) {
       if (/\bawait\b/.test(l) && !/\.storage\b/.test(l) && LOOP_CALL.test(l)) push('cost.one-by-one', i, l.trim());
       else {
         const indent = l.match(/^\s*/)[0].length;
         for (let j = i + 1; j < Math.min(lines.length, i + 14); j++) {
-          const b = lines[j]; if (!b.trim()) continue;
+          const b = cut(lines[j]); if (!b.trim()) continue;
           if (b.match(/^\s*/)[0].length <= indent) break;
-          if (/\bawait\b/.test(b) && !/\.storage\b/.test(b) && LOOP_CALL.test(`${b} ${(lines[j + 1] || '').trim()}`.replace(/\)\s+\./g, ').'))) { push('cost.one-by-one', j, b.trim()); break; }
+          if (/\bawait\b/.test(b) && !/\.storage\b/.test(b) && LOOP_CALL.test(`${b} ${cut(lines[j + 1] || '').trim()}`.replace(/\)\s+\./g, ').'))) { push('cost.one-by-one', j, b.trim()); break; }
         }
       }
     }
@@ -174,6 +183,7 @@ export function scanCostFile(file, text) {
       const im = l.match(/^\s*import\s+(?!type\b)[^'"]*?from\s+['"]([^'"./][^'"]*)['"]/) || l.match(/^\s*import\s+['"]([^'"./][^'"]*)['"]/);
       if (im) { const name = pkgBase(im[1]); if (HEAVY_LATE.has(name) || (HEAVY_CORE.has(name) && ENTRY.test(file))) push('cost.heavy-import', i, name); }
     }
+    l = raw;
     if (/\buseEffect\s*\(/.test(l)) { const end = effectEnd(lines, i); if (end && end.noDeps && CALLS.test(lines.slice(i, end.line + 1).join('\n'))) push('cost.effect-loop', i, l.trim()); }
   });
   { const i = lines.findIndex(l => SHEET_DB.test(l)); if (i >= 0) push('cost.sheet-db', i, lines[i].trim()); }
@@ -234,7 +244,7 @@ export function scanCost(root) {
     if (!(extra || path.basename(r) === 'vercel.json' || /\.github\/workflows\//.test(r) || (CODE.test(r) && !SKIP.test(r)))) continue;
     const text = read(f); if (text == null) continue;
     if (r === 'vercel.json' && /"deploymentEnabled"\s*:\s*false/.test(text)) gitDeployOff = true;
-    if (r === 'vercel.json') { try { for (const c of JSON.parse(text).crons || []) if (typeof c?.path === 'string' && /^\/[\w\-./\[\]]{1,200}/.test(c.path)) cronPaths.push(c.path.split('?')[0].replace(/\/+$/, '')); } catch { /* 건너뜀 */ } }
+    if (r === 'vercel.json') { try { for (const c of JSON.parse(text).crons || []) { const cp = typeof c?.path === 'string' ? c.path.split('?')[0].replace(/\/+$/, '') : ''; if (/^\/[\w\-./\[\]]{1,200}$/.test(cp) && !cp.includes('..')) cronPaths.push(cp); } } catch { /* 건너뜀 */ } }
     if (!extra) { codeFiles++; if (codePaths.length < 4000) codePaths.push(r); }
     found.push(...scanCostFile(r, text));
   }
