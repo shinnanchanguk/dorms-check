@@ -48,13 +48,15 @@
       "name": "서버 사용량 점검",
       "when": "요금이 걱정되거나, 큰 내려받기 파일 · 처음부터 전부 불러오는 화면 · 몇 초마다 묻는 화면 · 전교생이 한꺼번에 쓰는 행사가 있을 때. 만드는 중에도, 올린 뒤에도 쓸 수 있어요",
       "commands": [
+        "cost guide",
+        "cost open",
         "cost",
         "cost estimate",
         "cost guard",
         "cost tools",
         "cost decide"
       ],
-      "prompt": "내 앱이 서버를 헛쓰는 곳이 없는지 dorms-check 서버 사용량 점검으로 봐줘. dorms-check 의 ai/prompts/cost.md 를 먼저 읽고 그 순서대로 해줘.\n\nnpx -y https://github.com/shinnanchanguk/dorms-check/archive/<SHA>.tar.gz cost\n\n걸린 곳마다 왜 요금이 늘어나는지, 고치면 무엇이 달라지는지(화면이 달라지는지도) 쉬운 말로 알려 주고, 고칠지는 나한테 물어봐. 내가 좋다고 한 것만 고치고 cost decide 로 기록해줘. 마지막에 cost guard 로 내가 쓰는 곳의 비용 한도·알림 켜는 법을 보여줘.",
+      "prompt": "내 앱의 서버 사용량을 dorms-check 사용량 길잡이로 중요한 것부터 정리해줘. dorms-check 의 ai/prompts/cost.md 를 먼저 읽고 그 순서대로 해줘.\n\nnpx -y https://github.com/shinnanchanguk/dorms-check/archive/<SHA>.tar.gz cost guide\n\n내 앱 상황(몇 명이 쓰는지, AI 를 쓰는지, 로그인 방식, 행사 때만 쓰는지)을 하나씩 물어보고, 먼저 할 것부터 한 단계씩 이끌어줘. 열어야 할 화면은 cost open 으로 직접 열어 주고 누를 단추 이름을 그대로 알려줘. 돈을 쓰기 전에는 설계로 줄이기 → 무료 다른 길 → 그래도 안 될 때만 요금제 순서로 안내해줘.",
       "stage": "building",
       "icon": "gauge",
       "minutes": 10

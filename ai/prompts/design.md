@@ -17,7 +17,7 @@
 4. 다 정하면 `dcheck design report` 로 `.dorms-check/DESIGN.md` 를 다시 만들고, **"만들면서 지킬 것"** 목록을 선생님께 보여 줘요.
 5. 앞으로 이 앱을 만들 때 그 목록을 그대로 지켜요. 지키기 어려운 요청이 오면 먼저 "설계에서 이렇게 정했는데 바꿀까요?"라고 물어요.
 6. 이미 만든 앱이면 `dcheck design` 이 코드에서 설계와 다른 곳을 짚어 줘요. 고칠지, 설계를 바꿀지 선생님께 물어요.
-7. 다음으로 이어지는 기능을 한 줄로 알려 줘요: 만드는 중에는 `dcheck cost`(서버 사용량), 올리기 전에는 `dcheck scan`(보안), 학교에서 쓰려면 `dcheck edzip prepare`·`dcheck ops`.
+7. 다음으로 이어지는 기능을 한 줄로 알려 줘요: 만드는 중에는 `dcheck cost guide`(서버 사용량 길잡이, 돈을 쓰기 전에는 설계로 줄이기 → 무료 다른 길 → 요금제는 마지막), 올리기 전에는 `dcheck scan`(보안), 학교에서 쓰려면 `dcheck edzip prepare`·`dcheck ops`.
 
 ## 지킬 것
 

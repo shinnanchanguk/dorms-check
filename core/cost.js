@@ -50,7 +50,7 @@ export function allowed(lines, index) {
 function effectEnd(lines, start) {
   let depth = 0, seen = false, last = '';
   for (let i = start; i < Math.min(lines.length, start + 40); i++) {
-    const l = lines[i].replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '""');
+    const l = lines[i].slice(0, 2000).replace(/(['"`])(?:\\.|(?!\1|\\).)*\1/g, '""');
     for (let k = i === start ? l.indexOf('useEffect') : 0; k < l.length; k++) {
       const c = l[k];
       if (c === '(' || c === '{' || c === '[') { depth++; seen = true; }

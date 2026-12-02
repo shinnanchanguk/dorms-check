@@ -8,6 +8,8 @@ import { DESIGN_ITEMS, DESIGN_GROUPS } from '../catalog/design.js';
 import { COST_PATTERNS, COST_GUARDS, COST_TOOLS } from '../catalog/cost.js';
 import { makeDesignDecision, buildDesignState, designDrift, designSignals, renderDesignMd } from '../core/design.js';
 import { scanCostFile, scanCost, estimateMonthly, makeCostDecision, detectHosts } from '../core/cost.js';
+import { GUIDE_ITEMS, GUIDE_LADDER, GUIDE_OPEN_URLS } from '../catalog/cost-guide.js';
+import { rankGuide, guideOpenTargets, mergeGuideAnswers } from '../core/cost-guide.js';
 import { loadFeatures, renderMenuHtml, textMenu, featureProgress, fillPrompt, runCommandFor } from '../core/menu.js';
 
 let pass = 0, fail = 0;
@@ -207,6 +209,39 @@ console.log('\n[보안 회귀]');
   ok('받아 온 저장소의 git fsmonitor 를 실행하지 않음', !fs.existsSync(mark));
   const r4 = project({ 'src/a.ts': 'x', '.dorms-check/design-decisions.json': 'x'.repeat(300 * 1024) });
   ok('너무 큰 결정 파일은 읽지 않음', run(r4, 'design', '--json').includes('"ok": true'));
+}
+
+console.log('\n[사용량 길잡이] 카탈로그 · 순서 · 열기');
+{
+  const base = { scale: '', ai: 'no', aiVendors: [], login: '', emailSignup: false, store: '', hosts: [], realtime: false, uploads: false, event: '', findings: {}, publicSecretAi: false };
+  ok('id 가 겹치지 않음', new Set(GUIDE_ITEMS.map(i => i.id)).size === GUIDE_ITEMS.length);
+  ok('항목마다 이유와 단계가 있음', GUIDE_ITEMS.every(i => i.title && i.why && i.steps.length));
+  ok('열 주소는 모두 https', [...GUIDE_OPEN_URLS].every(u => /^https:\/\//.test(u)));
+  ok('돈 쓰는 순서는 설계 → 무료 → 요금제', GUIDE_LADDER.map(s => s.key).join() === 'design,free,paid');
+  ok('요금제 문장이 있는 항목은 무료 다른 길도 있음', GUIDE_ITEMS.filter(i => i.paid).every(i => (i.free || []).length));
+  ok('문구에 긴 줄표 없음', !/—/.test(JSON.stringify(GUIDE_ITEMS.map(i => [i.title, i.why, i.steps, i.free, i.paid]))));
+  ok('아무 흔적 없는 개인 앱은 걱정할 항목이 없음', rankGuide({ ...base, scale: 'personal' }).length === 0);
+  const fest = rankGuide({ ...base, scale: 'school', store: 'sheets', login: 'email', hosts: ['vercel'] });
+  ok('전교생 행사 + 시트 저장이면 동시 접속이 맨 위', fest[0]?.id === 'guide.concurrency');
+  const leak = rankGuide({ ...base, ai: 'teacher', aiVendors: ['openai'], publicSecretAi: true, scale: 'class', findings: { 'cost.big-download': 2 } });
+  ok('AI 열쇠가 드러나면 무엇보다 먼저', leak[0]?.id === 'guide.ai-key-exposed');
+  ok('쓰는 AI 회사 단계만 남음', leak.find(r => r.id === 'guide.ai-spend').steps.every(s => !s.vendor || s.vendor === 'openai'));
+  const email = rankGuide({ ...base, scale: 'class', store: 'supabase', login: 'email' });
+  ok('한 반 이메일 가입이면 인증 메일 한도가 먼저 등급', email.find(r => r.id === 'guide.email-limit')?.level === '먼저');
+  ok('카탈로그 밖 항목은 열지 않음', !guideOpenTargets('guide.nope').ok);
+  ok('열 주소 없는 단계 번호는 거절', !guideOpenTargets('guide.email-limit', 1).ok && guideOpenTargets('guide.email-limit', 2).ok);
+  ok('선택지 밖 답은 거절', mergeGuideAnswers({}, { scale: 'huge' }).bad.length === 1);
+  const r = project({ 'package.json': '{"dependencies":{"@supabase/supabase-js":"2","openai":"4"}}', '.env.example': 'NEXT_PUBLIC_OPENAI_API_KEY=\n', 'src/a.jsx': 'useEffect(() => {\n  supabase.from("t").select("*").then(s);\n});\nawait supabase.auth.signUp({ email })' });
+  const j = JSON.parse(run(r, 'cost', 'guide', '--scale', 'class', '--json'));
+  ok('명령: 코드 흔적에서 AI 열쇠 노출 · 그릴 때마다 부르기를 찾음', j.items[0].id === 'guide.ai-key-exposed' && j.items.some(i => i.id === 'guide.effect-loop'));
+  ok('명령: 답을 기록해 다음엔 다시 묻지 않음', JSON.parse(run(r, 'cost', 'guide', '--json')).answers.scale === 'class');
+  ok('명령: COST-GUIDE.md 에 세 단계가 실림', /설계로 줄이기[\s\S]*무료로 다른 길[\s\S]*요금제는 마지막/.test(fs.readFileSync(path.join(r, '.dorms-check/COST-GUIDE.md'), 'utf8')));
+  const o = JSON.parse(run(r, 'cost', 'open', 'guide.email-limit', '--step', '2', '--no-open', '--json'));
+  ok('명령: open 은 고른 단계 주소만 돌려줌', o.targets.length === 1 && o.targets[0].url.startsWith('https://supabase.com/'));
+  const c = scanCostFile('src/b.jsx', 'useEffect(() => {\n  fetch("/a").then(s);\n}, []);');
+  ok('의존 배열 있는 useEffect 는 걸리지 않음', !c.some(h => h.id === 'cost.effect-loop'));
+  const t0 = Date.now(); scanCostFile('src/c.js', 'useEffect(()=>{ "' + '\\'.repeat(20000) + ' fetch(x) })');
+  ok('역슬래시 많은 줄도 바로 끝남', Date.now() - t0 < 500);
 }
 
 console.log(`\n결과: ${pass} pass, ${fail} fail`);

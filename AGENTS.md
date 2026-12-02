@@ -32,7 +32,7 @@ Claude·Codex·Gemini·Cursor 등에서 같은 점검 흐름을 사용합니다.
 
 앱을 만들기 전이거나 설계를 물으면 [ai/prompts/design.md](./ai/prompts/design.md)를 읽고 `design` 으로 진행합니다. 결정은 `design decide` 로 기록하고 `.dorms-check/DESIGN.md` 의 "만들면서 지킬 것"을 이후 구현에서 지킵니다.
 
-요금·서버 사용량을 물으면 [ai/prompts/cost.md](./ai/prompts/cost.md)를 읽고 `cost` 로 진행합니다. 고칠지는 선생님이 정하고, `cost guard` 로 비용 한도·알림 켜는 곳을 알려 줍니다. 자격 값은 받지 않습니다.
+요금·서버 사용량을 물으면 [ai/prompts/cost.md](./ai/prompts/cost.md)를 읽고 `cost guide` 로 앱 상황을 물어 중요도순으로 진행합니다. 돈을 쓰기 전 순서는 설계로 줄이기 → 무료 다른 길 → 요금제는 마지막이며, 유료 요금제를 먼저 권하지 않습니다. 고칠지는 선생님이 정하고, `cost guard` 로 비용 한도·알림 켜는 곳을 알려 줍니다. 자격 값은 받지 않습니다.
 
 정밀 보안 점검·보안 감사를 명시적으로 요청받으면 [ai/prompts/audit.md](./ai/prompts/audit.md)를 읽고 `audit` 명령으로 진행합니다. 범위표(무엇을 봤고 못 봤는지)는 도구만 고치고, 찾은 에이전트와 검증하는 에이전트를 나누며, 확인한 위험·미확인·기각을 구분해 `AUDIT.md`로 보고합니다. 배포된 서버에 공격 요청을 보내지 않고, 결과 폴더는 버전 관리에 올리지 않습니다.
 

@@ -23,7 +23,7 @@ description: 교사 앱을 만들기 전 사전 설계(dcheck design)와 서버 
 
 ## 서버 사용량
 
-요금·사용량이 걱정되거나 주기 조회·예약 작업·큰 파일이 있으면 [ai/prompts/cost.md](./ai/prompts/cost.md)를 읽고 `dcheck cost` 로 무늬를 찾습니다. 고치면 무엇이 달라지는지(쓰는 경험 포함)를 말하고 선생님이 고른 것만 고칩니다. `cost estimate` 로 어림셈, `cost guard` 로 비용 한도·알림 켜는 곳, `cost tools` 로 오픈소스 도구를 안내합니다. 선생님 자격 값은 받지 않습니다.
+요금·사용량이 걱정되거나 주기 조회·예약 작업·큰 파일이 있으면 [ai/prompts/cost.md](./ai/prompts/cost.md)를 읽고 `dcheck cost guide` 로 앱 상황을 물어 중요한 것부터 한 단계씩 이끕니다(열 화면은 `dcheck cost open`). 돈을 쓰기 전 순서는 설계로 줄이기 → 무료 다른 길 → 요금제는 마지막이고, 유료 요금제를 먼저 권하지 않습니다. 코드 무늬 전체는 `dcheck cost`. 고치면 무엇이 달라지는지(쓰는 경험 포함)를 말하고 선생님이 고른 것만 고칩니다. `cost estimate` 로 어림셈, `cost guard` 로 비용 한도·알림 켜는 곳, `cost tools` 로 오픈소스 도구를 안내합니다. 선생님 자격 값은 받지 않습니다.
 
 ## 점검
 

@@ -22,14 +22,14 @@ npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.ta
 질문을 한 번에 한두 개씩 쉬운 말로 물어보고, 내가 고른 대로 design decide 로 기록해줘. 다 정하면 .dorms-check/DESIGN.md 의 "만들면서 지킬 것"을 보여 주고, 앞으로 앱을 만들 때 그대로 지켜줘.
 ~~~
 
-## 요금이 걱정될 때: 서버 사용량 점검
+## 요금이 걱정될 때: 서버 사용량 길잡이
 
 ~~~text
-내 앱이 서버를 헛쓰는 곳이 없는지 dorms-check 서버 사용량 점검으로 봐줘. dorms-check 의 ai/prompts/cost.md 를 먼저 읽고 그 순서대로 해줘.
+내 앱의 서버 사용량을 dorms-check 사용량 길잡이로 중요한 것부터 정리해줘. dorms-check 의 ai/prompts/cost.md 를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz cost
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz cost guide
 
-걸린 곳마다 왜 요금이 늘어나는지, 고치면 무엇이 달라지는지 쉬운 말로 알려 주고, 고칠지는 나한테 물어봐. 마지막에 npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz cost guard 로 내가 쓰는 곳의 비용 한도·알림 켜는 법을 보여줘.
+내 앱 상황(몇 명이 쓰는지, AI 를 쓰는지, 로그인 방식, 행사 때만 쓰는지)을 하나씩 물어보고, 먼저 할 것부터 한 단계씩 이끌어줘. 열어야 할 화면은 cost open 으로 직접 열어 주고 누를 단추 이름을 그대로 알려줘. 돈을 쓰기 전에는 설계로 줄이기 → 무료 다른 길 → 그래도 안 될 때만 요금제 순서로 안내해줘.
 ~~~
 
 ## 올리기 전에: 기본 보안 점검
