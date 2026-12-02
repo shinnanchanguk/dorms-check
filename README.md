@@ -7,6 +7,8 @@ A minimum inspection tool for teacher-built apps. It reports observed risks, rec
 
 Since v0.6.0 it also helps before and while building: `design` (pre-build design decisions on data, login, server usage and school adoption, written to `.dorms-check/DESIGN.md`), `cost` (server-usage patterns, a monthly request estimate, where to turn on spend caps, and open-source tools such as size-limit, knip and Supabase splinter), and `menu` (a local, offline HTML menu of every feature by stage).
 
+v0.8.0 adds `harness`, an opt-in, project-local security harness for the build phase: a review agent that knows nothing about the authoring conversation checks every code change, with six working rules and three Claude Code hooks (see "Security before, during and after building").
+
 v0.7.0 adds `menu serve` (a local, token-protected page of feature buttons; pressing one hands that feature to the AI session waiting on `menu wait`), `cost guide` (asks about scale, AI keys, login and event use, then ranks the usage problems that matter for this app, with `cost open` to open the exact settings page), and a fixed spending order for every usage item: fix the design first, then try free alternatives, and only then explain why a paid plan is unavoidable. It also adds checks distilled from running a high-traffic site: 13 more `cost` patterns (per-row queries in loops, lists silently cut at 1,000 rows, middleware that runs on every request or waits without a timeout, per-user responses cached for everyone, open cron routes, deploying the same commit twice, images stored as data URLs in tables, leading-wildcard search, calling the GitHub API from browsers behind one shared school IP, heavy libraries in the first bundle, animations that never let the page rest, bulky desktop installers), 15 `cost guide` items, a deploy/operations group in `design`, and a list of RLS and authorization blind spots in the audit prompts. No project source or personal data is included, only figures and lessons.
 
 ## Provenance notices (new)
@@ -25,14 +27,14 @@ Council document readiness and official EDZIP verification have separate outcome
 
 ## Start
 
-Use Node.js 18 or newer. These examples pin the `v0.7.0` GitHub release. If your organization reviewed a particular commit, keep using that commit instead.
+Use Node.js 18 or newer. These examples pin the `v0.8.0` GitHub release. If your organization reviewed a particular commit, keep using that commit instead.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz init --name "My App" --url "https://my-app.example" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz scan --url "https://my-app.example"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.7.0.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz init --name "My App" --url "https://my-app.example" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz scan --url "https://my-app.example"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.0.tar.gz report
 ~~~
 
 See [USE-WITH-AI.md](./USE-WITH-AI.md) for an assistant prompt. Before deployment, `scan --code-only` inspects local code and leaves public-response checks unknown.
