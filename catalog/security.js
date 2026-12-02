@@ -69,8 +69,11 @@ const ITEMS = [
     plain: '로그인하지 않은 사람이 데이터베이스의 개인정보를 그냥 읽을 수 있어요. 학생·회원 정보가 새는 가장 위험한 문제예요. (Supabase 를 쓰는 앱은 RLS 를 실제로 찔러 확인해요.)',
     aiFix: 'Supabase 의 모든 테이블에 RLS(행 수준 보안)를 켜고, 개인정보가 든 테이블은 본인/권한 있는 사용자만 읽도록 정책을 만들어줘. 공개해도 되는 테이블만 익명 읽기를 허용해줘. 익명 anon 키로 실제 접속해서 개인정보 행이 안 나오는지 다시 확인해줘.' },
   { id: 'code.firebase.public-read', group: '데이터 접근 권한', title: '익명 접근 차단(Firebase 규칙)', severity: 'critical', weight: 15, gate: true, serverVerifiable: true,
-    plain: 'Firebase에 공개로 읽히는 경로가 있어요. 공개 자료인지 확인해 주세요.',
-    aiFix: 'Firebase 실시간 DB 보안 규칙에서 최상위 읽기 권한(".read": true 등)을 끄고, 개인정보가 든 경로는 인증·권한이 있는 사용자만 읽도록 규칙을 세워줘. 규칙 배포 후 로그인 없이 /.json 이 막히는지 다시 확인해줘.' },
+    plain: 'Firebase(실시간 DB·Firestore)에 로그인 없이 읽히는 경로가 있어요. 공개 자료면 괜찮고, 계정·학생 정보가 읽히면 가장 위험한 문제예요.',
+    aiFix: 'Firestore 를 쓰면 보안 규칙에서 allow read: if true 를 없애고 로그인·권한이 있는 사용자만 읽게 해줘. Firebase 실시간 DB 보안 규칙에서 최상위 읽기 권한(".read": true 등)을 끄고, 개인정보가 든 경로는 인증·권한이 있는 사용자만 읽도록 규칙을 세워줘. 규칙 배포 후 로그인 없이 /.json 이 막히는지 다시 확인해줘.' },
+  { id: 'code.google-key.open', group: '데이터 접근 권한', title: '누구나 쓸 수 있는 AI 키(공개 화면의 구글 키)', severity: 'critical', weight: 12, gate: true, serverVerifiable: true,
+    plain: '앱 화면에 들어 있는 구글 키로 누구나 Gemini(생성형 AI)를 쓸 수 있어요. 다른 사람이 이 키를 가져가 쓰면 선생님 계정의 사용량과 요금이 나가요. Firebase·지도에 쓰는 공개 키는 괜찮고, AI 에 열려 있는 키만 문제예요.',
+    aiFix: 'Gemini(Generative Language) API 호출을 브라우저 코드에서 빼고 서버 함수(API 라우트·Edge Function)로 옮겨줘. 키는 서버 환경변수에만 두고 NEXT_PUBLIC_/VITE_ 변수에서 지워줘. 지금 공개된 키는 Google AI Studio(또는 Google Cloud 콘솔 > 사용자 인증 정보)에서 삭제하고 새로 발급해줘. Firebase 용 키가 따로 필요하면 그 키는 API 제한에서 Generative Language API 를 빼줘. 배포 뒤 브라우저 개발자 도구의 소스에서 AIza 로 시작하는 키가 AI 호출에 쓰이지 않는지 확인해줘.' },
   { id: 'code.endpoint.unauth', group: '데이터 접근 권한', title: '미인증 API 접근', severity: 'high', weight: 8, gate: false, serverVerifiable: true,
     plain: '로그인 없이 호출해도 데이터를 돌려주는 API 후보가 있어요. 공개용이 아니면 인증을 걸어야 해요. (Supabase·Firebase 가 아닌 자체 백엔드도 이렇게 접근 권한을 확인해요.)',
     aiFix: '민감한 데이터를 반환하는 API 라우트에 인증/권한 확인을 추가해줘. 공개 API 라면 반환 데이터에 개인정보가 없는지 확인해줘.' },
@@ -125,5 +128,5 @@ const ITEMS = [
 // Recommendations and uncertainty never become requirements merely because of severity.
 export const SECURITY_ITEMS = ITEMS.map(item => ({
   ...item,
-  gate: ['sec.transport.ssl-valid', 'info.secret-exposed', 'code.rls.anon-read', 'code.firebase.public-read'].includes(item.id),
+  gate: ['sec.transport.ssl-valid', 'info.secret-exposed', 'code.rls.anon-read', 'code.firebase.public-read', 'code.google-key.open'].includes(item.id),
 }));

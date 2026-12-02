@@ -1,7 +1,10 @@
 // Public exposure requires an actual credential or high-confidence private data.
 import { probePath } from '../../core/http.js';
 import { classifySensitiveExposure } from '../../core/minimum-policy.js';
-const SECRET_PATHS = ['/.env', '/.env.local', '/.env.production', '/.git/config', '/.git/HEAD'];
+import { collectBundle } from '../bundle.js';
+// Well-known file names only. A hit counts only when the body itself holds a credential.
+const SECRET_PATHS = ['/.env', '/.env.local', '/.env.production', '/.env.development', '/.git/config', '/.git/HEAD',
+  '/serviceAccountKey.json', '/service-account.json', '/credentials.json', '/firebase-adminsdk.json'];
 const CONFIG_PATHS = ['/next.config.js', '/vercel.json', '/.npmrc'];
 function looksLikeHtml(body) {
   return !!body && /<!doctype html|<html[\s>]/i.test(body.slice(0, 500));
@@ -15,8 +18,12 @@ export async function checkExposure(mainRes, url, request) {
   if (mainExposure.confirmed) exposedPaths.push(new URL(mainRes.finalUrl || url).pathname);
   let kind = mainExposure.kind;
   let incomplete = false;
-  for (const p of [...SECRET_PATHS, ...CONFIG_PATHS]) {
-    const r = await probePath(url, p, { req: request });
+  const paths = [...SECRET_PATHS, ...CONFIG_PATHS];
+  const probes = [];
+  for (let i = 0; i < paths.length; i += 4) {
+    probes.push(...await Promise.all(paths.slice(i, i + 4).map(p => probePath(url, p, { req: request }).then(r => [p, r]))));
+  }
+  for (const [p, r] of probes) {
     const available = r.status >= 200 && r.status < 300;
     const exposure = available ? classifySensitiveExposure(r.body, { path: p }) : { confirmed: false };
     const failed = !r.status || r.status >= 500 || r.status === 429;
@@ -25,18 +32,13 @@ export async function checkExposure(mainRes, url, request) {
     if (exposure.confirmed) { exposedPaths.push(p); kind ||= exposure.kind; }
     else if (available && r.body && !looksLikeHtml(r.body)) configExposed.push(p);
   }
-  const base = new URL(mainRes.finalUrl || url);
-  const scripts = [...(mainRes.body || '').matchAll(/<script\b[^>]*src=["']([^"']+)["']/gi)].slice(0, 6);
-  for (const match of scripts) {
-    let script;
-    try { script = new URL(match[1], base); } catch { continue; }
-    if (script.origin !== base.origin) continue;
-    const r = await request(script.href, { method: 'GET', redirect: 'follow', maxBody: 2 * 1024 * 1024 });
-    const checked = r.status >= 200 && r.status < 300;
-    const exposure = checked ? classifySensitiveExposure(r.body, { path: script.pathname }) : { confirmed: false };
-    incomplete ||= !checked;
-    probed.push({ path: script.pathname, httpStatus: r.status, exposed: exposure.confirmed, checked });
-    if (exposure.confirmed) { exposedPaths.push(script.pathname); kind ||= exposure.kind; }
+  // Every same-origin script the page loads (bounded), not only the first few: a key often sits in a later chunk.
+  const bundle = await collectBundle(url, request, { sameOriginOnly: true, mainRes });
+  for (const script of bundle.scripts) {
+    const exposure = script.checked ? classifySensitiveExposure(script.body, { path: script.url.pathname }) : { confirmed: false };
+    incomplete ||= !script.checked || script.truncated === true;
+    probed.push({ path: script.url.pathname, httpStatus: script.status, exposed: exposure.confirmed, checked: script.checked });
+    if (exposure.confirmed) { exposedPaths.push(script.url.pathname); kind ||= exposure.kind; }
   }
   const confirmed = exposedPaths.length > 0;
   results.push({

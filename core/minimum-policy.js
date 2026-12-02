@@ -1,9 +1,9 @@
 import { SECURITY_ITEMS } from '../catalog/security.js';
 
 // Public surface observations are evidence, not a claim that an entire app is safe.
-export const MINIMUM_SECURITY_POLICY_VERSION = 'minimum-2026-09-15';
+export const MINIMUM_SECURITY_POLICY_VERSION = 'minimum-2026-12-02';
 
-const EXPOSURE_IDS = new Set(['info.secret-exposed', 'code.rls.anon-read', 'code.firebase.public-read', 'code.client-secret-leak']);
+const EXPOSURE_IDS = new Set(['info.secret-exposed', 'code.rls.anon-read', 'code.firebase.public-read', 'code.client-secret-leak', 'code.google-key.open']);
 const UNKNOWN_STATUSES = new Set(['unknown', 'pending', 'error', 'skipped', 'missing']);
 const securityCatalog = new Map(SECURITY_ITEMS.map(item => [item.id, item]));
 
@@ -22,7 +22,8 @@ function containsPrivateKey(text) {
       continue;
     }
     if (opening?.kind === marker[2]) {
-      const payload = text.slice(opening.offset, marker.index).trim();
+      // A key stored inside JSON (a service account file) carries its line breaks as the two characters \n.
+      const payload = text.slice(opening.offset, Math.min(marker.index, opening.offset + 16384)).replace(/\\[nr]/g, '\n').trim();
       let encodedLength = 0;
       let valid = true;
       for (let i = 0; i < payload.length; i++) {
@@ -43,6 +44,39 @@ function containsPrivateKey(text) {
   return false;
 }
 
+// Vendor key formats with a fixed prefix and a random body. A random body mixes digits and both letter cases;
+// requiring that keeps ordinary identifiers and prose that merely start with the prefix out.
+const PREFIXED_KEYS = /\b(?:gsk_[A-Za-z0-9]{40,64}|hf_[A-Za-z0-9]{30,40}|r8_[A-Za-z0-9]{30,45}|GOCSPX-[A-Za-z0-9_-]{24,40}|npm_[A-Za-z0-9]{36}|sbp_[a-f0-9]{40}|xai-[A-Za-z0-9]{60,100}|pplx-[A-Za-z0-9]{40,64}|ntn_[A-Za-z0-9]{40,60}|SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}|[0-9]{8,10}:AA[A-Za-z0-9_-]{33})(?![A-Za-z0-9_-])/g;
+function randomLooking(value) {
+  const body = value.replace(/^[A-Za-z0-9]{2,6}[_.:-]/, '');
+  if (/^[a-f0-9]+$/.test(body)) return /[0-9]/.test(body) && /[a-f]/.test(body) && new Set(body).size >= 8;
+  return /[0-9]/.test(body) && /[a-z]/.test(body) && /[A-Z]/.test(body) && plausibleSecret(body);
+}
+
+// A database address that carries a real-looking password for a real-looking host.
+const DB_URL = /\b(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|mariadb|rediss?):\/\/([^\s:@\/"'`<>{}\[\]$%]{1,64}):([^\s@\/"'`<>{}\[\]$%]{8,128})@([A-Za-z0-9.-]{4,253})/g;
+function realDatabaseUrl(user, password, host) {
+  const h = host.toLowerCase();
+  if (!h.includes('.') || /(?:^|\.)(?:localhost|example\.(?:com|net|org)|test|invalid|local)$/.test(h) || /^(?:127\.|0\.0\.0\.0|192\.168\.|10\.)/.test(h)) return false;
+  if (/^(?:host|hostname|your[a-z_-]*)\./.test(h) || /x{4,}/.test(h)) return false;
+  if (/pass(?:word|wd)?|secret|changeme|example|sample|dummy|your|xxxx|\*{3}|^(?:postgres|root|admin|user|test)$/i.test(password)) return false;
+  return new Set(password).size >= 6;
+}
+
+// Korean resident registration number: valid birth date, valid century digit and a matching check digit.
+export function validResidentNumber(value) {
+  const m = /^(\d{2})(\d{2})(\d{2})-?([1-8])(\d{6})$/.exec(String(value).trim());
+  if (!m) return false;
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const digits = (m[1] + m[2] + m[3] + m[4] + m[5]).split('').map(Number);
+  if (new Set(digits).size < 4) return false;
+  const weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5];
+  const sum = weights.reduce((acc, w, i) => acc + w * digits[i], 0);
+  return (11 - (sum % 11)) % 10 === digits[12];
+}
+
 // Return the type of evidence only. Never return a matched credential or personal value.
 export function classifySensitiveExposure(body, { path = '' } = {}) {
   if (typeof body !== 'string' || !body) return { confirmed: false };
@@ -58,8 +92,16 @@ export function classifySensitiveExposure(body, { path = '' } = {}) {
       }
     } catch { /* A name or malformed example is not an exposed credential. */ }
   }
+  for (const match of text.matchAll(PREFIXED_KEYS)) {
+    if (randomLooking(match[0])) return { confirmed: true, kind: 'private-credential' };
+  }
   if (containsPrivateKey(text)) {
     return { confirmed: true, kind: 'private-key' };
+  }
+  let dbUrlsSeen = 0;
+  for (const match of text.matchAll(DB_URL)) {
+    if (realDatabaseUrl(match[1], match[2], match[3])) return { confirmed: true, kind: 'database-credential' };
+    if (++dbUrlsSeen >= 200) break;
   }
   const awsSecret = /(?:AWS_SECRET_ACCESS_KEY|aws_secret_access_key)["']?\s*[:=]\s*["']?([A-Za-z0-9+/]{40})/.exec(text);
   if (/\bAKIA[0-9A-Z]{16}\b/.test(text) && awsSecret && plausibleSecret(awsSecret[1])) {
@@ -89,6 +131,10 @@ export function classifySensitiveExposure(body, { path = '' } = {}) {
     const guardianContact = fields.some(([key, v]) => /^(?:parent_phone|guardian_phone|보호자연락처|보호자전화번호)$/i.test(key)
       && /^\+?[\d\s()-]+$/.test(v) && /^\d{10,15}$/.test(v.replace(/\D/g, ''))
       && !/^(?:01012345678|0100{8}|0+|1+)$/.test(v.replace(/\D/g, '')));
+    // A resident number is counted only in its written form (with the hyphen) or under a field named for it.
+    const residentNumber = fields.some(([key, v]) => (/^\d{6}-\d{7}$/.test(v.trim()) || (/주민|resident|rrn|jumin/i.test(key) && /^\d{13}$/.test(v.trim())))
+      && validResidentNumber(v));
+    if (!demonstration && residentNumber) return { confirmed: true, kind: 'private-resident-number' };
     const privateDetail = fields.some(([key, v]) => (/^(?:birth_date|birthdate|생년월일)$/i.test(key) && /^(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(v))
       || (/^(?:medical_history|medical_condition|health_condition|병력|질환)$/i.test(key) && v.length >= 3 && !/^(?:none|없음|해당없음|example|sample|test)$/i.test(v.trim())));
     if (!demonstration && ((identity && password) || (student && studentName && guardianContact && privateDetail))) {

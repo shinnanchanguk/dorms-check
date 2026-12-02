@@ -5,6 +5,9 @@ import { validateCsp, validateFrameProtection } from '../checks/external/header-
 import { checkTls } from '../checks/external/tls.js';
 import { rlsProbe } from '../checks/runtime/rls-probe.js';
 import { firebaseProbe } from '../checks/runtime/firebase-probe.js';
+import { googleKeyProbe } from '../checks/runtime/google-key.js';
+import { validResidentNumber } from '../core/minimum-policy.js';
+import { scriptUrls } from '../checks/bundle.js';
 import { renderReportMd } from '../core/report.js';
 
 let passed = 0;
@@ -184,5 +187,159 @@ check('optional deadline exhaustion preserves an already inspected public surfac
   assert.equal(evaluateMinimumSecurity(budgetScan).eligible, true);
   assert.ok(evaluateMinimumSecurity(budgetScan).coverage.unverified > 0);
   assert.ok(startedRequests < 30);
+});
+
+// ── Public-surface checks added in minimum-2026-12-02 ──
+// Fixture values are assembled at run time so no key-shaped literal is stored in the repository.
+const rand = (n) => { let out = ''; const pool = 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF0xR'; for (let i = 0; i < n; i++) out += pool[(i * 7 + 3) % pool.length]; return out; };
+check('vendor keys with fixed prefixes are credentials; look-alike words are not', () => {
+  for (const key of ['gsk_' + rand(52), 'hf_' + rand(34), 'r8_' + rand(37), 'GOCSPX-' + rand(28), 'npm_' + rand(36), 'xai-' + rand(80), 'pplx-' + rand(48), '1234567890:AA' + rand(33)]) {
+    assert.equal(classifySensitiveExposure(`const k="${key}";`).confirmed, true, key.slice(0, 6));
+    assert.ok(!JSON.stringify(classifySensitiveExposure(`const k="${key}";`)).includes(key));
+  }
+  for (const text of ['hf_' + 'a'.repeat(34), 'gsk_' + 'exampleexampleexampleexampleexampleexampleexampleex', 'npm_install_everything_before_running_the_tests',
+    'r8_' + 'lowercaseonlylettersandnothingelsehere', 'function hf_transformersPipelineLoaderForBrowsers(){}', '12:AAshort']) {
+    assert.equal(classifySensitiveExposure(text).confirmed, false, text.slice(0, 12));
+  }
+});
+check('a service account private key stored as JSON text is a private key', () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\\n' + (rand(64) + '\\n').repeat(4) + '-----END PRIVATE KEY-----\\n';
+  const json = JSON.stringify({ type: 'service_account', project_id: 'demo' }).replace('}', `,"private_key":"${pem}"}`);
+  assert.deepEqual(classifySensitiveExposure(json, { path: '/serviceAccountKey.json' }), { confirmed: true, kind: 'private-key' });
+  assert.equal(classifySensitiveExposure('-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----').confirmed, false);
+});
+check('database addresses count only with a real-looking password and host', () => {
+  assert.deepEqual(classifySensitiveExposure(`const u="postgresql://postgres:${rand(18)}@db.abcdefghijklmno.supabase.co:5432/postgres"`), { confirmed: true, kind: 'database-credential' });
+  assert.equal(classifySensitiveExposure(`mongodb+srv://app:${rand(16)}@cluster0.ab1cd.mongodb.net/school`).confirmed, true);
+  for (const text of ['postgresql://user:password@host:5432/db', 'postgresql://postgres:[YOUR-PASSWORD]@db.xxxx.supabase.co:5432/postgres',
+    `postgres://postgres:${rand(18)}@localhost:5432/app`, 'postgres://postgres:${DB_PASSWORD}@db.school.kr/app', `mysql://root:${rand(12)}@db.example.com/app`,
+    'mongodb://user:your-password-here@cluster0.ab1cd.mongodb.net/test', 'https://user:' + rand(12) + '@site.school.kr/']) {
+    assert.equal(classifySensitiveExposure(text).confirmed, false, text.slice(0, 40));
+  }
+});
+function residentNumber(front, back6) {
+  const digits = (front + back6).split('').map(Number);
+  const sum = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5].reduce((acc, w, i) => acc + w * digits[i], 0);
+  return `${front}-${back6}${(11 - (sum % 11)) % 10}`;
+}
+check('resident numbers need a valid date, check digit and written form or a named field', () => {
+  const valid = residentNumber('900214', '138526');
+  assert.equal(validResidentNumber(valid), true);
+  const wrong = valid.slice(0, -1) + ((Number(valid.slice(-1)) + 1) % 10);
+  assert.equal(validResidentNumber(wrong), false);
+  assert.equal(validResidentNumber('901314-1385261'), false);
+  assert.deepEqual(classifySensitiveExposure(JSON.stringify([{ memo: valid }]), { path: 'records' }), { confirmed: true, kind: 'private-resident-number' });
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ jumin: valid.replace('-', '') }]), { path: 'records' }).confirmed, true);
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ memo: wrong }]), { path: 'records' }).confirmed, false);
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ created_at_ms: valid.replace('-', '') }]), { path: 'records' }).confirmed, false);
+  assert.equal(classifySensitiveExposure(JSON.stringify([{ memo: valid }]), { path: 'sample/records' }).confirmed, false);
+  assert.equal(classifySensitiveExposure(`<html>예: ${valid}</html>`).confirmed, false);
+});
+check('script discovery covers module preloads, removes duplicates and honours the cap', () => {
+  const html = '<script src="/a.js"></script><script type="module" src="/a.js#x"></script><link rel="modulepreload" href="/b.js"><link rel="preload" as="style" href="/c.css"><link rel="preload" as="script" href="/d.js"><script src="https://cdn.example/e.js"></script>';
+  const base = new URL(app);
+  assert.deepEqual(scriptUrls(html, base, { sameOriginOnly: true }).map(u => u.pathname), ['/a.js', '/b.js', '/d.js']);
+  assert.equal(scriptUrls(html, base).length, 4);
+  assert.equal(scriptUrls(Array.from({ length: 50 }, (_, i) => `<script src="/c${i}.js"></script>`).join(''), base).length, 20);
+});
+{
+  const chunks = Array.from({ length: 12 }, (_, i) => `<script src="/chunk${i}.js"></script>`).join('');
+  const routes = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`https://app.example/chunk${i}.js`, { body: i === 10 ? `const key="${privateKey}";` : 'export const x=1;' }]));
+  const late = await inspect({ body: `<html>${chunks}</html>`, routes });
+  check('a credential in a late chunk is found', () => {
+    assert.equal(late.verdict.outcome, 'blocked');
+    assert.ok(!JSON.stringify(late).includes(privateKey));
+  });
+  let fetches = 0;
+  const counted = fixture({ body: `<html>${chunks}</html>`, routes });
+  await runServerVerification(app, { fetchImpl: (url, options) => { if (/chunk3\.js$/.test(url)) fetches++; return counted(url, options); }, timeout: 100, totalTimeout: 1000 });
+  check('each public script is downloaded once per scan and shared by the probes', () => assert.equal(fetches, 1));
+}
+const googleKey = 'AIza' + rand(35);
+function googleFixture(answer) {
+  const seen = [];
+  const fetchImpl = async (url, options = {}) => {
+    if (url === app) return response(url, { body: `<script>const firebaseConfig={apiKey:"${googleKey}"};</script>` });
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) { seen.push({ url, headers: options.headers || {} }); return answer(); }
+    return response(url, { status: 404 });
+  };
+  return { fetchImpl, seen };
+}
+{
+  const open = googleFixture(() => response('x', { body: JSON.stringify({ models: [{ name: 'models/demo' }] }) }));
+  const result = await googleKeyProbe(app, { fetchImpl: open.fetchImpl });
+  check('a public Google key that lists AI models is a confirmed exposure, and the key stays out of URLs and evidence', () => {
+    assert.equal(result[0].status, 'fail');
+    assert.equal(result[0].evidence.confirmedSensitiveExposure, true);
+    assert.ok(!JSON.stringify(result).includes(googleKey));
+    assert.equal(open.seen.length, 1);
+    assert.ok(!open.seen[0].url.includes(googleKey));
+    assert.equal(open.seen[0].headers['x-goog-api-key'], googleKey);
+    assert.equal(open.seen[0].headers.Referer, app);
+    assert.equal(normalizeSecurityItems(result)[0].status, 'fail');
+  });
+  const closed = await googleKeyProbe(app, { fetchImpl: googleFixture(() => response('x', { status: 403, body: JSON.stringify({ error: { status: 'PERMISSION_DENIED' } }) })).fetchImpl });
+  check('a Firebase-only public key (AI API refused) passes', () => assert.equal(closed[0].status, 'pass'));
+  const flaky = await googleKeyProbe(app, { fetchImpl: googleFixture(() => response('x', { status: 503, body: 'busy' })).fetchImpl });
+  check('an unanswered key check is unknown, never a finding', () => assert.equal(flaky[0].status, 'unknown'));
+  const oddOk = await googleKeyProbe(app, { fetchImpl: googleFixture(() => response('x', { body: '<html>ok</html>' })).fetchImpl });
+  check('a 200 that is not a model list is not a finding', () => assert.equal(oddOk[0].status, 'unknown'));
+  const none = await googleKeyProbe(app, { fetchImpl: fixture() });
+  check('an app without a Google key is not applicable and still earns the mark', () => {
+    assert.equal(none[0].status, 'na');
+    assert.equal(normalizeSecurityItems(none)[0].status, 'na');
+  });
+  const whole = await runServerVerification(app, { fetchImpl: open.fetchImpl, timeout: 100, totalTimeout: 1000 });
+  check('an open AI key blocks the mark through the shared verdict', () => {
+    const verdict = evaluateMinimumSecurity(whole);
+    assert.equal(verdict.outcome, 'blocked');
+    assert.ok(verdict.blockingFails.some(item => item.id === 'code.google-key.open' && typeof item.title === 'string'));
+  });
+}
+function firestoreFixture(docsFor) {
+  return async (url) => {
+    if (url === app) return response(url, { body: '<script>const c={projectId:"demo-school-1"};import{getFirestore}from"firebase/firestore";const q=collection(db,"students");collection(db,"lessons")</script>' });
+    const m = /firestore\.googleapis\.com\/v1\/projects\/demo-school-1\/databases\/\(default\)\/documents\/([a-z]+)\?pageSize=3$/.exec(url);
+    if (!m) return response(url, { status: 404 });
+    const answer = docsFor(m[1]);
+    return response(url, { status: answer.status || 200, body: JSON.stringify(answer.body ?? {}) });
+  };
+}
+const fsDoc = (fields) => ({ name: 'projects/demo/databases/(default)/documents/x/1', fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, { stringValue: v }])) });
+{
+  const leak = await firebaseProbe(app, { fetchImpl: firestoreFixture(name => name === 'students'
+    ? { body: { documents: [fsDoc({ name: '김하진', guardian_phone: '010-9372-6841', birthdate: '2015-05-12' })] } }
+    : { body: { documents: [fsDoc({ title: '덧셈 수업' })] } }) });
+  check('Firestore documents readable without sign-in block only when they hold private student data', () => {
+    assert.equal(leak[0].status, 'fail');
+    assert.deepEqual(leak[0].evidence.leaks, [{ source: 'firestore', path: 'students', kind: 'private-student-data' }]);
+    assert.ok(!JSON.stringify(leak).includes('김하진'));
+  });
+  const publicOnly = await firebaseProbe(app, { fetchImpl: firestoreFixture(() => ({ body: { documents: [fsDoc({ title: '덧셈 수업' })] } })) });
+  check('public Firestore lesson data stays advisory', () => assert.equal(publicOnly[0].status, 'info'));
+  const locked = await firebaseProbe(app, { fetchImpl: firestoreFixture(() => ({ status: 403, body: { error: { status: 'PERMISSION_DENIED' } } })) });
+  check('Firestore that refuses anonymous reads is a scoped pass', () => assert.equal(locked[0].status, 'pass'));
+  const down = await firebaseProbe(app, { fetchImpl: firestoreFixture(() => ({ status: 503, body: {} })) });
+  check('Firestore errors are unknown', () => assert.equal(down[0].status, 'unknown'));
+}
+{
+  const rtdbLeak = await firebaseProbe(app, { fetchImpl: async url => {
+    if (url === app) return response(url, { body: '<script>const db="https://demo.firebaseio.com";</script>' });
+    if (url.endsWith('/.json?shallow=true')) return response(url, { body: '{"students":true,"lessons":true}' });
+    if (url.includes('/students.json?')) return response(url, { body: JSON.stringify({ s1: { name: '김하진', guardian_phone: '010-9372-6841', birthdate: '2015-05-12' } }) });
+    return response(url, { body: '{"l1":{"title":"덧셈"}}' });
+  } });
+  check('a realtime database value is read one child at a time and judged by the same classifier', () => {
+    assert.equal(rtdbLeak[0].status, 'fail');
+    assert.ok(!JSON.stringify(rtdbLeak).includes('김하진'));
+  });
+}
+check('long hostile input finishes quickly', () => {
+  const startedAt = Date.now();
+  for (const text of ['postgres://' + 'a:'.repeat(200000), 'gsk_'.repeat(200000), '-----BEGIN PRIVATE KEY-----' + '\\n'.repeat(400000), '<link '.repeat(100000) + '>', 'hf_' + 'A1b'.repeat(300000)]) {
+    classifySensitiveExposure(text);
+    scriptUrls(text, new URL(app));
+  }
+  assert.ok(Date.now() - startedAt < 3000, `took ${Date.now() - startedAt}ms`);
 });
 console.log(`minimum result: ${passed} pass, 0 fail`);

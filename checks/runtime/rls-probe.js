@@ -5,6 +5,7 @@
 import { normalizeUrl } from '../../core/http.js';
 import { createScanRequest } from '../request.js';
 import { classifySensitiveExposure } from '../../core/minimum-policy.js';
+import { collectBundle } from '../bundle.js';
 
 const SUPABASE_URL_RE = /https:\/\/([a-z0-9]{15,30})\.supabase\.co/gi;
 const JWT_RE = /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
@@ -32,27 +33,9 @@ function jwtRole(jwt) {
   try { return JSON.parse(b64urlDecode(parts[1])); } catch { return null; }
 }
 
-async function fetchScripts(url, req) {
-  const main = await req(url, { method: 'GET', redirect: 'follow' });
-  const body = main.body || '';
-  const srcs = [];
-  const re = /<script\b[^>]*src=["']([^"']+)["']/gi;
-  let m;
-  while ((m = re.exec(body)) && srcs.length < 20) srcs.push(m[1]);
-  const base = new URL(main.finalUrl || url);
-  const abs = srcs.map(s => { try { return new URL(s, base).href; } catch { return null; } }).filter(Boolean);
-  return { body, scripts: abs };
-}
-
 // 앱에서 공개 Supabase 자격을 추출(원래 클라에 공개된 값).
 export async function extractSupabase(url, req) {
-  const { body, scripts } = await fetchScripts(url, req);
-  const texts = [body];
-  for (const s of scripts.slice(0, 12)) {
-    const r = await req(s, { method: 'GET', redirect: 'follow', maxBody: 4 * 1024 * 1024 });
-    if (r.ok && r.body) texts.push(r.body);
-  }
-  const joined = texts.join('\n');
+  const joined = (await collectBundle(url, req)).texts.join('\n');
   const urls = [...new Set((joined.match(SUPABASE_URL_RE) || []).map(u => u.toLowerCase()))];
   const jwts = [...new Set(joined.match(JWT_RE) || [])];
   let anonKey = null;
@@ -77,7 +60,7 @@ async function listTables(supabaseUrl, anonKey, req) {
 }
 
 async function probeTable(supabaseUrl, anonKey, table, req) {
-  const r = await req(`${supabaseUrl}/rest/v1/${encodeURIComponent(table)}?select=*&limit=1`, {
+  const r = await req(`${supabaseUrl}/rest/v1/${encodeURIComponent(table)}?select=*&limit=3`, {
     method: 'GET',
     headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
     redirect: 'manual',
@@ -154,7 +137,7 @@ export async function rlsProbe(rawUrl, opts = {}) {
       usedCommonTableFallback: usedFallback,
       readableTables: readableTables.map(t => t.table),
       piiLeaks,
-      method: '익명 anon 키로 /rest/v1 SELECT limit 1 (비파괴)',
+      method: '익명 anon 키로 /rest/v1 SELECT limit 3 (비파괴)',
     },
   }];
 }

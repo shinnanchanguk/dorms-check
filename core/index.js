@@ -17,7 +17,8 @@ export { catalogItem, allItems, trackItems, SEVERITY_RANK } from '../catalog/ind
 // 서버 권위 검증: 외부 표면 + 능동 런타임 프로브를 한 번에 실행해 결정적 관측값을 반환.
 // 반환 items 의 id 는 CLI 코치와 동일 네임스페이스(로직 표류 방지).
 export async function runServerVerification(url, opts = {}) {
-  const options = { ...opts, deadlineAt: opts.deadlineAt ?? Date.now() + (opts.totalTimeout || 45000) };
+  // One response cache per scan: the page and its scripts are downloaded once and shared by every probe.
+  const options = { ...opts, deadlineAt: opts.deadlineAt ?? Date.now() + (opts.totalTimeout || 45000), responseCache: new Map() };
   const external = await runExternalScan(url, options);
   if (!external.reachable) {
     return { reachable: false, error: external.error, items: external.items, raw: external.raw };
