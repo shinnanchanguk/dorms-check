@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES } from '../catalog/cost.js';
 import { walk, readJsonSafe } from './util.js';
 import { cleanReason } from './school-ops.js';
+import { GIT_SAFE, GIT_ENV } from '../audit/run.js';
 
 export const COST_DECISIONS_FILE = 'cost-decisions.json';
 const CODE = /\.(jsx?|tsx?|mjs|cjs|vue|svelte|astro)$/i;
@@ -65,13 +66,14 @@ export function scanCost(root) {
   // git 저장소면 git 이 아는 파일만(빌드·내려받은 폴더를 건너뛰고 큰 저장소에서도 빠르게). 아니면 폴더를 훑는다.
   let files = [];
   try {
-    const out = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    const out = execFileSync('git', ['-C', root, ...GIT_SAFE, 'ls-files', '-z'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: GIT_ENV, maxBuffer: 64 * 1024 * 1024 });
     files = out.split('\0').filter(Boolean).map(f => path.join(root, f));
   } catch { files = []; }
   if (!files.length) files = walk(root, { maxFiles: 60000 });
   let codeFiles = 0;
   for (const f of files) {
     const r = rel(f);
+    try { if (fs.lstatSync(f).isSymbolicLink()) continue; } catch { continue; }
     if (IMG.test(r) && /(^|\/)(public|static|assets|src)\//.test(r) && !/(^|\/)(node_modules|\.next|dist|build|out)\//.test(r)) {
       try { const size = fs.statSync(f).size; if (size > BIG_IMAGE) found.push({ id: 'cost.big-image', file: r, line: 0, note: `${Math.round(size / 1024)}KB` }); } catch { /* 건너뜀 */ }
       continue;

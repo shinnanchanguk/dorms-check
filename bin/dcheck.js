@@ -1004,7 +1004,7 @@ function runMenu() {
   safeWrite(root, file, renderMenuHtml({ features, version: PKG.version, done, appName: cfg.app?.name || '' }));
   log.ok('기능 메뉴를 만들었어요: .dorms-check/menu.html');
   if (flag('no-open')) return;
-  const opener = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', file]] : ['xdg-open', [file]];
+  const opener = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['explorer.exe', [file]] : ['xdg-open', [file]];
   try { const c = spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }); c.on('error', () => log.plain('  브라우저를 열지 못했어요. 위 파일을 직접 열어 주세요.')); c.unref(); }
   catch { log.plain('  브라우저를 열지 못했어요. 위 파일을 직접 열어 주세요.'); }
 }
