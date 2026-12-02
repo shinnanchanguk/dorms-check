@@ -37,6 +37,7 @@ import { scanCost, detectHosts, estimateMonthly, ESTIMATE_LIMITS, measureBuild, 
 import { COST_TOOLS } from '../catalog/cost.js';
 import { readGuideAnswers, mergeGuideAnswers, guideSignals, collectGuideFiles, buildGuideContext, rankGuide, missingQuestions, guideOpenTargets, renderGuideMd, GUIDE_ANSWERS_FILE } from '../core/cost-guide.js';
 import { GUIDE_LADDER } from '../catalog/cost-guide.js';
+import { startMenuServer, nextWaiting, pickBrief, setStatus, touchListen, readPicks, stateFor } from '../core/menu-serve.js';
 import { loadFeatures, featureProgress, renderMenuHtml, textMenu } from '../core/menu.js';
 import { spawn } from 'node:child_process';
 
@@ -58,6 +59,7 @@ function honesty() {
 function help() {
   log.title('dorms-check ' + PKG.version + ' · 만들기 전부터 올린 뒤까지 돕는 교사 앱 코치');
   log.plain('  처음이면: dcheck menu 로 단계별 기능 메뉴를 브라우저에서 열어 보세요(--text 는 터미널 번호 메뉴).');
+  log.plain('  dcheck menu serve                          기능 버튼 화면을 띄우고, 누르면 AI 세션이 바로 시작(AI 는 dcheck menu wait 로 기다림)');
   log.plain('');
   log.plain('  만들기 전');
   log.plain('  dcheck design [--idea "<앱 한 줄 설명>"]    사전 설계: 데이터·로그인·서버 사용량·학교 도입을 미리 정하기');
@@ -1051,11 +1053,72 @@ function runCostOpen(json) {
   if (!json && /supabase\.com\/dashboard\/(project|org)\/_/.test(r.targets.map(t => t.open).join(' '))) log.plain(color.dim('  Supabase 화면이 프로젝트를 고르라고 하면 이 앱의 프로젝트를 누르면 돼요.'));
 }
 
-function runMenu() {
+function openUrl(target) {
+  const opener = process.platform === 'darwin' ? ['open', [target]] : process.platform === 'win32' ? ['explorer.exe', [target]] : ['xdg-open', [target]];
+  try { const c = spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }); c.on('error', () => log.plain('  브라우저를 열지 못했어요. 위 주소를 직접 열어 주세요.')); c.unref(); }
+  catch { log.plain('  브라우저를 열지 못했어요. 위 주소를 직접 열어 주세요.'); }
+}
+
+async function runMenuServe(features, done, json) {
+  const cfg = loadConfig(root);
+  const port = opt('port', '') ? Number(opt('port', '')) : 0;
+  if (opt('port', '') && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: '--port 는 1024~65535' }, { json }); return; }
+  let srv;
+  try { srv = await startMenuServer({ root, stateDir: STATE_DIR, features, version: PKG.version, appName: cfg.app?.name || '', done, port, onLog: m => log.plain('  ' + m) }); }
+  catch (e) { outputMachineResult({ ok: false, code: 'SERVE_FAILED', exitCode: 1, reason: '화면 서버를 띄우지 못했어요: ' + cleanReason(e.message) }, { json }); return; }
+  log.ok('기능 버튼 화면을 띄웠어요(이 컴퓨터에서만 열려요).');
+  log.plain('  주소: ' + srv.url);
+  log.plain(color.dim('  AI 세션은 dcheck menu wait 로 버튼이 눌리기를 기다려요. 끄려면 Ctrl+C.'));
+  if (!flag('no-open')) openUrl(srv.url);
+  await new Promise(resolve => { srv.server.on('close', resolve); process.on('SIGINT', () => { srv.close(); resolve(); }); process.on('SIGTERM', () => { srv.close(); resolve(); }); });
+}
+
+async function runMenuWait(features, json) {
+  const sec = opt('timeout', '') ? Number(opt('timeout', '')) : 45;
+  if (!(Number.isFinite(sec) && sec >= 1 && sec <= 600)) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: '--timeout 은 1~600초' }, { json }); return; }
+  const until = Date.now() + sec * 1000;
+  for (;;) {
+    touchListen(root, STATE_DIR);
+    const pick = nextWaiting(STATE_DIR);
+    if (pick) {
+      const brief = pickBrief(features, PKG.version, pick);
+      setStatus(root, STATE_DIR, pick.n, brief ? 'running' : 'skipped');
+      if (!brief) continue;
+      if (json) { console.log(JSON.stringify({ ok: true, command: 'menu wait', picked: brief }, null, 2)); return; }
+      log.title(`버튼이 눌렸어요: ${brief.n}. ${brief.name}`);
+      log.plain('  아래 요청을 지금 바로 해 주세요. 끝나면 dcheck menu done ' + brief.n + ' 로 알리고, 다시 dcheck menu wait 로 기다려요.');
+      log.plain('');
+      log.plain(brief.prompt);
+      return;
+    }
+    if (Date.now() >= until) {
+      if (json) { console.log(JSON.stringify({ ok: true, command: 'menu wait', picked: null }, null, 2)); return; }
+      log.plain('  아직 눌린 버튼이 없어요. 다시 dcheck menu wait 로 기다려요.');
+      return;
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
+function runMenuDone(json) {
+  const n = Number(args[1]);
+  const status = flag('skip') ? 'skipped' : 'done';
+  if (!Number.isInteger(n) || !readPicks(STATE_DIR).some(p => p.n === n)) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: 'dcheck menu done <번호> (wait 가 알려 준 번호)' }, { json }); return; }
+  setStatus(root, STATE_DIR, n, status);
+  outputMachineResult({ ok: true, n, status }, { json, success: `${n}번을 ${status === 'done' ? '끝남' : '건너뜀'}으로 표시했어요. 화면에도 보여요.` });
+}
+
+async function runMenu() {
   const json = flag('json');
   if (!stateDirIsSafe()) { outputMachineResult({ ok: false, code: 'UNSAFE_STATE_DIR', exitCode: 2, reason: t('cli.unsafeStateDir') }, { json }); return; }
   const features = loadFeatures();
   const done = featureProgress(STATE_DIR);
+  const sub = args[0] && !args[0].startsWith('--') ? args[0] : '';
+  if (sub === 'serve') return runMenuServe(features, done, json);
+  if (sub === 'wait') return runMenuWait(features, json);
+  if (sub === 'done') return runMenuDone(json);
+  if (sub === 'state') { console.log(JSON.stringify({ ok: true, command: 'menu state', ...stateFor(STATE_DIR) }, null, 2)); return; }
+  if (sub) { outputMachineResult({ ok: false, code: 'INVALID_SUBCOMMAND', exitCode: 2, reason: 'dcheck menu [serve|wait|done|state] [--text|--no-open|--json]' }, { json }); return; }
   if (json) { console.log(JSON.stringify({ ok: true, command: 'menu', version: PKG.version, stages: features.stages, features: features.features.map(f => ({ id: f.id, name: f.name, stage: f.stage, when: f.when, minutes: f.minutes, done: !!done[f.id] })) }, null, 2)); return; }
   if (flag('text')) {
     log.title('도름스체크 기능 메뉴(번호를 골라 AI 에게 말해 주세요)');
@@ -1067,9 +1130,7 @@ function runMenu() {
   safeWrite(root, file, renderMenuHtml({ features, version: PKG.version, done, appName: cfg.app?.name || '' }));
   log.ok('기능 메뉴를 만들었어요: .dorms-check/menu.html');
   if (flag('no-open')) return;
-  const opener = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['explorer.exe', [file]] : ['xdg-open', [file]];
-  try { const c = spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }); c.on('error', () => log.plain('  브라우저를 열지 못했어요. 위 파일을 직접 열어 주세요.')); c.unref(); }
-  catch { log.plain('  브라우저를 열지 못했어요. 위 파일을 직접 열어 주세요.'); }
+  openUrl(file);
 }
 
 function removedFeature() {
@@ -1124,7 +1185,7 @@ async function main() {
     case 'ops': await runOpsCmd(); break;
     case 'design': runDesignCmd(); break;
     case 'cost': runCostCmd(); break;
-    case 'menu': runMenu(); break;
+    case 'menu': await runMenu(); break;
     case 'hooks': runHooksCmd(); break;
     case 'verify': await runVerify(); break;
     case 'status': runStatus(); break;

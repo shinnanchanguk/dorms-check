@@ -70,12 +70,26 @@ const ICONS = {
   archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>',
   broom: '<path d="M14 3l-4 9"/><path d="M6 13h8l2 8H4z"/>',
   check: '<path d="M5 12l4 4 10-10"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
 };
 const svg = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.info}</svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function renderMenuHtml({ features, version, done = {}, appName = '' }) {
+// 버튼 화면 전용 스크립트: 주소 끝 #열쇠 를 이 탭에만 기억하고 주소창에서 지운 뒤, 눌린 기능을 서버에 알리고 진행 상태를 2초마다 받는다(탭이 가려지면 쉼).
+const SERVE_SCRIPT = `<script>
+(()=>{const k='dcheck-menu-token';if(location.hash.length>8){sessionStorage.setItem(k,location.hash.slice(1));history.replaceState(null,'',location.pathname);}
+const t=sessionStorage.getItem(k)||'';const L={waiting:'AI 가 받기를 기다려요',running:'AI 가 하는 중이에요',done:'끝났어요',skipped:'건너뛰었어요'};
+const live=document.getElementById('live');
+function paint(st){if(!st||!st.ok){live.dataset.on='0';live.querySelector('span').textContent=t?'화면 서버와 연결이 끊겼어요. AI 에게 다시 띄워 달라고 하세요.':'이 주소에는 열쇠가 없어요. AI 가 알려 준 주소로 다시 열어 주세요.';return;}
+live.dataset.on=st.listening?'1':'0';live.querySelector('span').textContent=st.listening?'AI 세션이 기다리고 있어요. 버튼을 누르면 바로 시작해요.':'AI 세션이 아직 기다리지 않아요. 눌러 두면 AI 가 다음에 확인할 때 시작해요.';
+const last={};for(const p of st.picks)last[p.id]=p.status;document.querySelectorAll('[data-chip]').forEach(c=>{const s=last[c.dataset.chip];c.dataset.s=s||'';c.textContent=s?L[s]:'';});}
+async function get(){try{const r=await fetch('/state',{headers:{'X-Dcheck-Token':t},cache:'no-store'});paint(await r.json());}catch(_){paint(null);}}
+document.addEventListener('click',async e=>{const b=e.target.closest('button.run');if(!b)return;b.disabled=true;try{const r=await fetch('/pick',{method:'POST',headers:{'Content-Type':'application/json','X-Dcheck-Token':t},body:JSON.stringify({id:b.dataset.run})});paint(await r.json());}catch(_){paint(null);}setTimeout(()=>{b.disabled=false},1500);});
+get();setInterval(()=>{if(!document.hidden)get();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)get();});})();
+</script>`;
+
+export function renderMenuHtml({ features, version, done = {}, appName = '', serve = false }) {
   const run = runCommandFor(version);
   const stages = features.stages || [];
   const doneCount = features.features.filter(f => done[f.id]).length;
@@ -91,7 +105,7 @@ export function renderMenuHtml({ features, version, done = {}, appName = '' }) {
   <div class="card-head"><span class="icon">${svg(f.icon)}</span><h3>${esc(f.name)}</h3>${done[f.id] ? `<span class="done">${svg('check', 14)}해 봤어요</span>` : ''}</div>
   <p class="when"><b>이럴 때 써요</b> ${esc(f.when)}</p>
   <p class="meta">대략 ${esc(f.minutes)}분 · 명령 ${esc(f.commands.slice(0, 3).join(' · '))}</p>
-  <div class="actions"><button type="button" class="copy" data-copy="${esc(f.id)}">${svg('copy', 16)}<span>프롬프트 복사</span></button></div>
+  <div class="actions">${serve ? `<button type="button" class="run" data-run="${esc(f.id)}">${svg('play', 16)}<span>지금 하기</span></button><span class="chip" data-chip="${esc(f.id)}" aria-live="polite"></span>` : ''}<button type="button" class="copy${serve ? ' quiet' : ''}" data-copy="${esc(f.id)}">${svg('copy', 16)}<span>프롬프트 복사</span></button></div>
   <details><summary>프롬프트 보기</summary><pre id="p-${esc(f.id)}">${esc(prompt)}</pre></details>
 </article>`;
     }).join('\n');
@@ -99,7 +113,7 @@ export function renderMenuHtml({ features, version, done = {}, appName = '' }) {
   }).join('\n');
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:${serve ? "; connect-src 'self'" : ''}">
 <title>도름스체크 기능 메뉴${appName ? ' · ' + esc(appName) : ''}</title>
 <style>
 :root{--bg:#f2ede4;--card:#fbf8f1;--ink:#2b2622;--sub:#5f574f;--line:#d9d0c2;--point:#b5561c;--ok:#2f6b3a;color-scheme:light dark}
@@ -117,20 +131,20 @@ main{max-width:1080px;margin:0 auto;padding:28px 20px 60px}h1{font-size:28px;mar
 .card-head{display:flex;align-items:center;gap:10px}.card-head h3{margin:0;font-size:18px;flex:1}.icon{color:var(--point);display:flex}
 .done{display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-size:13px;font-weight:700;white-space:nowrap}
 .when{margin:0}.when b{display:block;font-size:13px;color:var(--sub)}.meta{margin:0;color:var(--sub);font-size:14px}
-.actions{margin-top:auto}.copy{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:8px;border:0;background:var(--point);color:var(--card);font:inherit;font-weight:700;cursor:pointer}
+.actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}.run{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:8px;border:0;background:var(--point);color:var(--card);font:inherit;font-weight:700;cursor:pointer}.copy.quiet{background:transparent;color:var(--ink);border:1px solid var(--line)}.chip{font-size:13px;font-weight:700;color:var(--sub)}.chip[data-s=running]{color:var(--point)}.chip[data-s=done]{color:var(--ok)}.live{display:flex;align-items:center;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin:0 0 20px;font-weight:700}.live i{width:10px;height:10px;border-radius:50%;background:var(--sub);flex:none}.live[data-on="1"] i{background:var(--ok)}.copy{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:8px;border:0;background:var(--point);color:var(--card);font:inherit;font-weight:700;cursor:pointer}
 details summary{cursor:pointer;color:var(--sub);font-size:14px;min-height:44px;display:flex;align-items:center}pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;margin:6px 0 0}
 .foot{color:var(--sub);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
 @media (max-width:640px){.map{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.map a{padding:8px 2px}.step-count{display:none}.step-name{font-size:13px}}
 </style></head><body><main>
 <h1>도름스체크 기능 메뉴</h1>
-<p class="lede">${appName ? `<b>${esc(appName)}</b> · ` : ''}만들기 전부터 올린 뒤까지, 지금 필요한 기능을 골라 프롬프트를 복사해 AI 코딩 도구에 붙여 넣으세요. 해 본 기능 ${doneCount}/${features.features.length}개 · 도름스체크 ${esc(version)}</p>
+${serve ? '<p class="live" id="live" data-on="0" role="status"><i></i><span>AI 세션 연결을 확인하는 중이에요</span></p>' : ''}<p class="lede">${appName ? `<b>${esc(appName)}</b> · ` : ''}만들기 전부터 올린 뒤까지, ${serve ? "'지금 하기'를 누르면 이 화면을 띄운 AI 세션이 그 기능을 바로 시작해요." : '지금 필요한 기능을 골라 프롬프트를 복사해 AI 코딩 도구에 붙여 넣으세요.'} 해 본 기능 ${doneCount}/${features.features.length}개 · 도름스체크 ${esc(version)}</p>
 <nav aria-label="단계"><ol class="map">${stageNav}</ol></nav>
 ${sections}
-<p class="foot">이 화면은 선생님 컴퓨터에서만 열려요(인터넷으로 보내는 것 없음). 다시 만들려면 dcheck menu. 도름스체크는 점검을 돕는 도구이고, 앱 전체가 안전하다는 보증이나 공식 인증이 아니에요.</p>
+<p class="foot">이 화면은 선생님 컴퓨터에서만 열려요(인터넷으로 보내는 것 없음). ${serve ? '버튼이 반응하지 않으면 AI 에게 dcheck menu serve 로 다시 띄워 달라고 하세요.' : '다시 만들려면 dcheck menu.'} 도름스체크는 점검을 돕는 도구이고, 앱 전체가 안전하다는 보증이나 공식 인증이 아니에요.</p>
 </main>
 <script>
 document.addEventListener('click',async e=>{const b=e.target.closest('button.copy');if(!b)return;const p=document.getElementById('p-'+b.dataset.copy);const label=b.querySelector('span');try{await navigator.clipboard.writeText(p.textContent);label.textContent='복사했어요';}catch(_){const d=p.closest('details');d.open=true;const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);label.textContent=/Mac|iPhone|iPad/.test(navigator.userAgent)?'선택했어요. Cmd+C 를 누르세요':'선택했어요. Ctrl+C 를 누르세요';}setTimeout(()=>{label.textContent='프롬프트 복사'},2500);});
-</script></body></html>
+</script>${serve ? SERVE_SCRIPT : ''}</body></html>
 `;
 }
 

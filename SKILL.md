@@ -15,7 +15,7 @@ description: 교사 앱을 만들기 전 사전 설계(dcheck design)와 서버 
 
 ## 처음 설치했을 때
 
-선생님이 무엇을 할지 정하지 않았으면 `dcheck menu --text` 의 단계별 번호 메뉴를 보여 주고 상황(만들기 전 · 만드는 중 · 올리기 전 · 학교에서 쓰기 · 올린 뒤)을 물어 한두 개를 추천합니다. 브라우저로 보고 싶어 하면 `dcheck menu` 로 메뉴 화면(`.dorms-check/menu.html`, 바깥 요청 없음)을 엽니다.
+선생님이 무엇을 할지 정하지 않았으면 [ai/prompts/menu.md](./ai/prompts/menu.md)대로 `dcheck menu serve`(백그라운드)로 이 컴퓨터에만 기능 버튼 화면을 띄우고, `dcheck menu wait` 를 되풀이해 기다렸다가 '지금 하기'가 눌린 기능을 바로 진행합니다. 마치면 `dcheck menu done <번호>`. 브라우저가 없으면 `dcheck menu --text` 번호 메뉴로 상황을 물어 추천합니다.
 
 ## 사전 설계(만들기 전·만드는 중)
 

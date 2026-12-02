@@ -10,6 +10,7 @@ import { makeDesignDecision, buildDesignState, designDrift, designSignals, rende
 import { scanCostFile, scanCost, estimateMonthly, makeCostDecision, detectHosts } from '../core/cost.js';
 import { GUIDE_ITEMS, GUIDE_LADDER, GUIDE_OPEN_URLS } from '../catalog/cost-guide.js';
 import { rankGuide, guideOpenTargets, mergeGuideAnswers } from '../core/cost-guide.js';
+import { startMenuServer, nextWaiting, setStatus, readPicks } from '../core/menu-serve.js';
 import { loadFeatures, renderMenuHtml, textMenu, featureProgress, fillPrompt, runCommandFor } from '../core/menu.js';
 
 let pass = 0, fail = 0;
@@ -242,6 +243,37 @@ console.log('\n[사용량 길잡이] 카탈로그 · 순서 · 열기');
   ok('의존 배열 있는 useEffect 는 걸리지 않음', !c.some(h => h.id === 'cost.effect-loop'));
   const t0 = Date.now(); scanCostFile('src/c.js', 'useEffect(()=>{ "' + '\\'.repeat(20000) + ' fetch(x) })');
   ok('역슬래시 많은 줄도 바로 끝남', Date.now() - t0 < 500);
+}
+
+console.log('\n[메뉴 서버] 버튼 → 세션 전달');
+{
+  const root = project({ 'package.json': '{}' });
+  const stateDir = path.join(root, '.dorms-check');
+  fs.mkdirSync(stateDir);
+  const features = loadFeatures();
+  const srv = await startMenuServer({ root, stateDir, features, version: '0.0.0' });
+  const base = `http://127.0.0.1:${srv.port}`;
+  const post = (body, headers = {}) => fetch(base + '/pick', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  ok('화면은 열쇠 없이 열리고 지금 하기 단추가 있음', (await (await fetch(base + '/')).text()).includes('지금 하기'));
+  ok('열쇠 없는 누르기는 거절', (await post({ id: 'cost' })).status === 403);
+  ok('다른 사이트에서 온 누르기는 거절', (await post({ id: 'cost' }, { 'X-Dcheck-Token': srv.token, Origin: 'http://evil.example' })).status === 403);
+  ok('없는 기능은 거절', (await post({ id: 'rm -rf /' }, { 'X-Dcheck-Token': srv.token })).status === 400);
+  const r = await post({ id: 'cost' }, { 'X-Dcheck-Token': srv.token });
+  ok('열쇠 있는 누르기는 줄에 들어감', r.status === 200 && readPicks(stateDir).length === 1);
+  const w = nextWaiting(stateDir);
+  ok('기다리는 쪽이 눌린 기능을 받음', w && w.id === 'cost');
+  setStatus(root, stateDir, w.n, 'running');
+  ok('받은 것은 다시 나오지 않음', nextWaiting(stateDir) === null);
+  const st = await (await fetch(base + '/state', { headers: { 'X-Dcheck-Token': srv.token } })).json();
+  ok('화면 상태에 하는 중으로 보임', st.picks[0].status === 'running');
+  srv.close();
+  const out = run(root, 'menu', 'wait', '--timeout', '1', '--json');
+  ok('명령: 눌린 게 없으면 picked 없이 끝남', JSON.parse(out).picked === null);
+  fs.writeFileSync(path.join(stateDir, 'menu-picks.json'), JSON.stringify([{ n: 2, id: 'design', at: 'x' }]));
+  const got = JSON.parse(run(root, 'menu', 'wait', '--timeout', '1', '--json'));
+  ok('명령: 줄의 기능을 받아 요청 글을 줌', got.picked?.id === 'design' && /사전 설계|design/.test(got.picked.prompt));
+  fs.writeFileSync(path.join(stateDir, 'menu-picks.json'), JSON.stringify([{ n: 3, id: '../../etc', at: 'x' }]));
+  ok('명령: 목록 밖 기능 이름은 요청 글로 바꾸지 않음', JSON.parse(run(root, 'menu', 'wait', '--timeout', '1', '--json')).picked === null);
 }
 
 console.log(`\n결과: ${pass} pass, ${fail} fail`);

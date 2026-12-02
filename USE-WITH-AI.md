@@ -1,13 +1,13 @@
 # AI에게 앱 점검 맡기기
 
-## 무엇부터 할지 모를 때: 기능 메뉴 보기
+## 무엇부터 할지 모를 때: 기능 버튼 화면
 
 ~~~text
-내 앱 폴더에서 dorms-check 기능 메뉴를 보여줘. 아래 명령으로 단계별 번호 메뉴를 보여 주고, 내 상황(아직 만들기 전인지, 만드는 중인지, 올리기 전인지, 학교에서 쓸 건지)을 물어서 맞는 기능을 한두 개 추천해줘. 내가 번호를 고르면 그 기능을 진행해줘.
+내 앱 폴더에서 dorms-check 기능 버튼 화면을 띄워줘. dorms-check 의 ai/prompts/menu.md 를 먼저 읽고 그 순서대로 해줘.
 
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu --text
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu serve
 
-브라우저로 보고 싶다고 하면 npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.6.0.tar.gz menu 로 메뉴 화면을 열어줘.
+화면 서버는 백그라운드로 띄우고, menu wait 로 내가 버튼을 누르기를 기다려줘. 내가 '지금 하기'를 누르면 그 기능을 바로 진행하고, 끝나면 menu done 으로 표시한 뒤 다시 기다려줘. 브라우저가 없는 환경이면 menu --text 번호 메뉴로 내 상황을 물어 한두 개를 추천해줘.
 ~~~
 
 기능은 다섯 단계로 나뉘어요: 만들기 전(사전 설계) · 만드는 중(서버 사용량, 비법 보호) · 올리기 전(보안 점검) · 학교에서 쓰기(운영 절차, 에듀집·학운위 서류) · 올린 뒤(복제 대조, 증거팩).
