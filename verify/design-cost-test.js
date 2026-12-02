@@ -164,6 +164,27 @@ console.log('\n[검증 반영]');
   ok('서로 맞지 않는 결정을 짚음', designDrift({ 'data.collect': { choice: 'none' }, 'data.ai': { choice: 'raw' } }, {}).some(d => d.id === 'data.ai'));
 }
 
+console.log('\n[내려받기 · 동시 사용]');
+{
+  const root = project({ 'public/자료.pdf': Buffer.alloc(3 * 1024 * 1024), 'public/small.pdf': Buffer.alloc(100 * 1024), 'src/api/save.ts': "const r = await fetch('https://script.google.com/macros/s/abc/exec', { method: 'POST' })" });
+  const sc = scanCost(root);
+  ok('큰 내려받기 파일만 잡음', sc.found.filter(h => h.id === 'cost.big-download').length === 1);
+  ok('구글 시트·Apps Script 저장', sc.found.some(h => h.id === 'cost.sheet-db'));
+  ok('전교생 규모인데 시트 저장이면 짚음', designDrift({ 'cost.peak': { choice: 'school' } }, designSignals(root)).some(d => d.id === 'cost.peak'));
+  ok('한 반 규모면 짚지 않음', !designDrift({ 'cost.peak': { choice: 'class' } }, designSignals(root)).some(d => d.id === 'cost.peak'));
+}
+
+console.log('\n[처음부터 전부 불러오기]');
+{
+  const k = (f, t) => scanCostFile(f, t).map(h => h.id);
+  ok('표 전체 select', k('src/a.ts', "const { data } = await supabase.from('students').select('*')").includes('cost.load-all'));
+  ok('쪽 나누기가 있으면 통과', !k('src/a.ts', "const { data } = await supabase.from('posts').select('id,title').range(0, 19)").includes('cost.load-all'));
+  ok('한 줄 고르기는 통과', !k('src/a.ts', "await supabase.from('profiles').select('*').eq('id', uid).single()").includes('cost.load-all'));
+  ok('여러 줄 체인도 봄', !k('src/a.ts', "await supabase\n  .from('posts')\n  .select('*')\n  .limit(20)").includes('cost.load-all'));
+  ok('Firestore 컬렉션 통째로', k('src/a.ts', "const snap = await getDocs(collection(db, 'booths'))").includes('cost.load-all'));
+  ok('저장소 결정과 흔적 대조', designDrift({ 'cost.peak': { choice: 'school' }, 'cost.store': { choice: 'sheets' } }, {}).some(d => d.id === 'cost.peak'));
+}
+
 console.log('\n[보안 회귀]');
 {
   const root = project({ 'package.json': '{}', '.dorms-check/design-idea.txt': 'x\u001b[2K\u001b]0;hi\u0007 y' });

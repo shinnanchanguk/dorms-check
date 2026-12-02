@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
-import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES, GUARD_CHOICES } from '../catalog/cost.js';
+import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES, GUARD_CHOICES, COST_SERVICE_LIMITS } from '../catalog/cost.js';
 import { walk, readJsonSafe, assertSafeSource } from './util.js';
 import { redactString } from './redact.js';
 import { cleanReason } from './school-ops.js';
@@ -20,6 +20,9 @@ const PERSONAL = /cookie|headers\s*\(|\buser\b|\bviewer\b|session|\bauth|token|s
 const POLLS = /\bfetch\s*\(|\.rpc\s*\(|\.from\s*\(|\b(load|reload|refresh|refetch|read|poll|sync|pull|check|update|tick|beat|ping)\w*\s*\(/i;
 const IMG = /\.(png|jpe?g|gif|webp|avif|bmp|tiff?)$/i;
 const BIG_IMAGE = 500 * 1024;
+const DOWNLOAD = /\.(pdf|zip|7z|rar|hwp|hwpx|pptx?|docx?|xlsx?|mp4|mov|m4v|webm|mp3|wav|m4a|dmg|exe|msi|apk)$/i;
+const BIG_DOWNLOAD = 2 * 1024 * 1024;
+const SHEET_DB = /sheets\.googleapis\.com|script\.google\.com\/macros|google\.sheets\(|from\s+['"](google-spreadsheet|lowdb[^'"]*|better-sqlite3|sqlite3|node-json-db)['"]|require\(\s*['"](google-spreadsheet|lowdb|better-sqlite3|sqlite3|node-json-db)['"]\s*\)/;
 const MAX_BUILD_FILE = 20 * 1024 * 1024;
 
 // 폴더가 저장소 안이고 그 길에 링크가 없는지.
@@ -66,7 +69,14 @@ export function scanCostFile(file, text) {
     const iv = l.match(/(?:refreshInterval|refetchInterval|pollInterval)\s*[:=]\s*(\d[\d_]*)/);
     if (iv) { const ms = Number(iv[1].replace(/_/g, '')); if (ms > 0 && ms < 10_000) push('cost.poll-fast', i, l.trim()); }
     if (/new\s+(?:Next)?Response\s*\(\s*[\w.]+\.body\b/.test(l)) push('cost.proxy-body', i, l.trim());
+    // 표 전체 불러오기: select 다음 몇 줄 안에 쪽 나누기 · 한 줄 고르기 · 거르기가 없을 때(Supabase · Firestore).
+    if (/\.from\(\s*['"`][\w-]+['"`]\s*\)\s*\.select\(/.test(l) || /\.select\(/.test(l) && /\.from\(\s*['"`]/.test(lines[i - 1] || '')) {
+      const near = lines.slice(i, i + 6).join(' ');
+      if (!/\.(limit|range|single|maybeSingle|eq|in|match|filter|neq|gt|gte|lt|lte|like|ilike|is|textSearch|or|contains)\s*\(|head\s*:\s*true|count\s*:/.test(near)) push('cost.load-all', i, l.trim());
+    }
+    if (/getDocs\(\s*collection\(/.test(l)) push('cost.load-all', i, l.trim());
   });
+  { const i = lines.findIndex(l => SHEET_DB.test(l)); if (i >= 0) push('cost.sheet-db', i, lines[i].trim()); }
   if (isRoute && !PERSONAL.test(text) && !/s-maxage|max-age=[1-9]|revalidate\s*=\s*[1-9]/.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
   if (usesLink) {
     for (const m of text.matchAll(/<Link\b([^>]*)>/g)) {
@@ -93,6 +103,10 @@ export function scanCost(root) {
     const r = rel(f);
     // 중간 폴더까지 링크가 아니고 저장소 안인 파일만 읽는다(받아 온 저장소가 src 를 바깥으로 이어 둘 수 있다).
     try { assertSafeSource(root, root, f); } catch { continue; }
+    if (DOWNLOAD.test(r) && !/(^|\/)(node_modules|\.next[^/]*|dist|build|out|\.git|\.dorms-check|coverage)\//.test(r)) {
+      try { const size = fs.statSync(f).size; if (size > BIG_DOWNLOAD) found.push({ id: 'cost.big-download', file: r, line: 0, note: `${(size / 1048576).toFixed(1)}MB` }); } catch { /* 건너뜀 */ }
+      continue;
+    }
     if (IMG.test(r) && !/(^|\/)(node_modules|\.next[^/]*|dist|build|out|\.git|\.dorms-check|coverage)\//.test(r)) {
       try { const size = fs.statSync(f).size; if (size > BIG_IMAGE) found.push({ id: 'cost.big-image', file: r, line: 0, note: `${Math.round(size / 1024)}KB` }); } catch { /* 건너뜀 */ }
       continue;
@@ -207,6 +221,8 @@ export function renderCostMd(state, { estimate = null, build = null } = {}) {
   }
   L.push('## 함께 쓰면 좋은 오픈소스 도구', '', '| 도구 | 하는 일 | 라이선스 | 쓰는 법 |', '|---|---|---|---|');
   for (const t of COST_TOOLS) L.push(`| ${esc(t.name)} | ${esc(t.what)} | ${t.license} | ${esc(t.run)} |`);
+  L.push('', '## 저장소 · 서비스 한도(동시에 많이 쓸 때 먼저 보는 것)', '', '| 서비스 | 한도 | 이런 앱에 | 공식 문서 |', '|---|---|---|---|');
+  for (const x of COST_SERVICE_LIMITS) L.push(`| ${esc(x.service)} | ${esc(x.limit)} | ${esc(x.fit)} | ${x.docs} |`);
   L.push('', '## 기준(바뀔 수 있어요)', '', ...COST_BENCHMARK.notes.map(n => `- ${n}`), `- 확인한 날: ${COST_BENCHMARK.checked}`, '',
     '> 어림셈은 대략이에요. 실제 요금은 각 서비스의 사용량 화면이 정답이에요. 한 달에 한 번은 그 화면을 직접 봐요.');
   return L.join('\n') + '\n';

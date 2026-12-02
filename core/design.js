@@ -54,6 +54,7 @@ const SIGNALS = {
   publicSecret: ['code', /\b(NEXT_PUBLIC|VITE|PUBLIC|EXPO_PUBLIC)_[A-Z0-9_]*(SERVICE_ROLE|SECRET|PRIVATE|OPENAI|ANTHROPIC|GEMINI)[A-Z0-9_]*\b/],
   polling: ['code', /setInterval\s*\(\s*(async\s*)?\(?[^)]*\)?\s*=>\s*\{?[^}]{0,200}\b(fetch|\.from\(|\.rpc\(|refetch|reload|load\w*)\s*\(|refreshInterval\s*:|refetchInterval\s*:/],
   login: ['code', /\.auth\.(signInWithPassword|signUp|signInWithOtp|signInWithOAuth)\b|next-auth|@clerk\/|signIn\(/],
+  sheetDb: ['code', /sheets\.googleapis\.com|script\.google\.com\/macros|google-spreadsheet|lowdb|better-sqlite3|node-json-db/],
   ai: ['code', /from\s+['"](openai|@anthropic-ai\/sdk|@google\/generative-ai|@google\/genai|ai)['"]|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com/],
 };
 
@@ -100,6 +101,9 @@ export function designDrift(decisions, s) {
   if (d('data.students') === 'under14' && d('auth.login') === 'everyone') out.push({ id: 'data.students', note: '만 14세 미만 학생도 로그인하게 했어요. 보호자 동의 절차를 함께 만들거나, 로그인 없이 쓰는 방식을 먼저 검토해 주세요' });
   if (['manual', 'push'].includes(d('cost.refresh')) && s.polling) out.push({ id: 'cost.refresh', note: `몇 초마다 묻지 않기로 했는데 주기 조회 코드가 보여요${at(s.polling)}` });
   const crons = (s.vercel?.crons || 0) + (s.workflowCrons || 0);
+  if (d('cost.store') === 'supabase' && s.sheetDb) out.push({ id: 'cost.store', note: `Supabase 에 저장하기로 했는데 구글 시트·파일 저장 흔적이 보여요${at(s.sheetDb)}` });
+  if (['school', 'grade'].includes(d('cost.peak')) && d('cost.store') === 'sheets') out.push({ id: 'cost.peak', note: '많은 사람이 동시에 쓰기로 했는데 저장소를 구글 시트로 정했어요. 분당 호출 한도에 걸릴 수 있어요' });
+  if (['school', 'grade'].includes(d('cost.peak')) && s.sheetDb) out.push({ id: 'cost.peak', note: `많은 사람이 동시에 쓰기로 했는데 구글 시트·파일을 저장소로 쓰는 흔적이 보여요${at(s.sheetDb)}` });
   if (d('cost.cron') === 'none' && crons > 0) out.push({ id: 'cost.cron', note: `저절로 도는 작업이 필요 없다고 했는데 예약 작업이 ${crons}개 있어요` });
   if (d('cost.region') === 'same' && s.vercel && !s.vercel.hasRegions) out.push({ id: 'cost.region', note: 'vercel.json 에 regions 가 없어 기본 지역(미국)으로 배포돼요' });
   return out;
