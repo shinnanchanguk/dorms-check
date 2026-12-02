@@ -377,6 +377,15 @@ console.log('\n[시행착오 무늬] 남이 준 저장소에서도 안전하게'
   ok('아주 긴 for 줄도 바로 끝남', timed(() => scanCostFile('src/a.ts', 'for (const ' + 'a ,'.repeat(60000))) < 2000);
   ok('닫히지 않은 키프레임 10만 개도 바로 끝남', timed(() => scanCostFile('src/a.css', '@keyframes a{'.repeat(100000))) < 2000);
   ok('선언 수만 개도 바로 끝남', timed(() => scanCostFile('src/b.css', '@keyframes a{to{width:1px}}' + 'x{animation: a 1s infinite}\n'.repeat(50000))) < 2000);
+  ok('공백이 아주 긴 headers() 줄도 바로 끝남', timed(() => scanCostFile('app/api/x/route.js', 'headers()' + ' '.repeat(200000) + 'x\nconst a = "s-maxage=60"')) < 2000);
+  ok('공백이 아주 긴 matcher 줄도 바로 끝남', timed(() => scanCostFile('middleware.js', 'matcher:' + ' '.repeat(200000) + 'x')) < 2000);
+  const longCron = project({ 'vercel.json': JSON.stringify({ crons: [{ path: '/api/c', schedule: '0 3 * * *' }] }), 'api/c.js': 'auth'.repeat(100000) });
+  ok('글자가 아주 긴 예약 작업 파일도 바로 끝남', timed(() => scanCost(longCron)) < 3000);
+  const hdr = project({ 'vercel.json': JSON.stringify({ crons: [{ path: '/api/c', schedule: '0 3 * * *' }] }), 'api/c.js': "const x = require('x')\nmodule.exports = (req, res) => { if (!req.headers['x-vercel-cron']) return res.status(401).end(); res.end('ok') }" });
+  ok('x-vercel-cron 헤더만 보는 예약 작업은 확인한 것으로 치지 않음', scanCost(hdr).found.some(h => h.id === 'cost.cron-open'));
+  const link = project({ 'src/a.ts': 'x' });
+  fs.symlinkSync('/dev/zero', path.join(link, 'package.json'));
+  ok('package.json 이 링크여도 멈추지 않음', timed(() => { scanCost(link); detectHosts(link); }) < 3000);
   const odd = project({
     'vercel.json': JSON.stringify({ crons: [{ path: '/api/x<img src=x>\u001b[2K', schedule: '0 3 * * *' }, { path: '/../../etc/passwd', schedule: '0 3 * * *' }, { path: 7 }, 'nope'] }),
     'app/api/x/route.ts': 'export async function GET() { return Response.json({}) }',

@@ -6,7 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { COST_PATTERNS, COST_GUARDS, COST_TOOLS, COST_BENCHMARK, COST_CHOICES, GUARD_CHOICES, COST_SERVICE_LIMITS } from '../catalog/cost.js';
-import { walk, readJsonSafe, assertSafeSource } from './util.js';
+import { walk, assertSafeSource } from './util.js';
 import { redactString } from './redact.js';
 import { cleanReason } from './school-ops.js';
 import { GIT_SAFE, GIT_ENV } from '../audit/run.js';
@@ -35,7 +35,7 @@ const LOOP_HEAD = /\bfor\s*(?:await\s*)?\(\s*(?:const|let|var)\s[^()=;]{1,120}\s
 // 읽기만 본다(쓰기 · 저장소 · 함수 호출을 차례로 하는 반복문은 흔하고 정당하다).
 const LOOP_CALL = /\bfetch\s*\(|\.from\s*\(\s*['"`][\w-]+['"`]\s*\)\s*\.select\s*\(|\bgetDocs?\s*\(|\baxios\.get\s*\(/;
 const LOOP_BATCH = /\b(chunk|batch|page|slice)\w*\b/i;
-const READS_USER = /\bcookies\(\s*\)|\.cookies\b|\bheaders\(\s*\)\s*\)?\s*\.get\(\s*['"](authorization|Authorization|cookie|Cookie)['"]|\.headers\.(get\(\s*['"](authorization|Authorization|cookie|Cookie)['"]|authorization\b|cookie\b)|auth\.(getUser|getSession|getClaims)\s*\(|getServerSession\s*\(|currentUser\s*\(/;
+const READS_USER = /\bcookies\(\s{0,8}\)|\.cookies\b|\bheaders\(\s{0,8}\)\s{0,8}\)?\s{0,8}\.get\(\s{0,8}['"](?:authorization|Authorization|cookie|Cookie)['"]|\.headers\.(?:get\(\s{0,8}['"](?:authorization|Authorization|cookie|Cookie)['"]|authorization\b|cookie\b)|auth\.(?:getUser|getSession|getClaims)\s{0,8}\(|getServerSession\s{0,8}\(|currentUser\s{0,8}\(/;
 const HEAVY_LATE = new Set(['xlsx', 'exceljs', 'jspdf', 'html2canvas', 'html2pdf.js', 'pdf-lib', 'docx', 'jszip', 'pptxgenjs', 'tesseract.js', '@ffmpeg/ffmpeg']);
 const HEAVY_CORE = new Set(['three', '@react-three/fiber', 'chart.js', 'echarts', 'plotly.js', 'plotly.js-dist', 'mermaid', 'monaco-editor', '@monaco-editor/react', 'pdfjs-dist']);
 const ENTRY = /^(src\/)?((main|index|App)|app\/layout|pages\/_app|routes\/\+layout)\.(jsx?|tsx?|svelte)$/;
@@ -46,7 +46,8 @@ const TO_STORAGE = /\.upload\s*\(|\buploadBytes\w*\s*\(|\buploadString\s*\(/;
 const SHARED_IP_API = /https:\/\/api\.github\.com\//;
 const DEPLOY_CMD = /\b(?:vercel|netlify)\s[^"'\n]{0,160}--prod\b|amondnet\/vercel-action|netlify\/actions\/cli/;
 const CHEAP_ANIM = new Set(['transform', 'opacity', 'translate', 'rotate', 'scale', 'offset-distance', 'animation-timing-function']);
-const CRON_GUARD = /CRON_SECRET|authorization|x-vercel-cron|\b\w*(auth|secret|verif|guard|require|assert)\w*\s*\(/i;
+// 부른 쪽을 비밀값으로 확인하는 흔적. x-vercel-cron 헤더만 보는 것 · require( 는 확인으로 치지 않는다.
+const CRON_GUARD = /CRON_SECRET|authorization|\b\w{0,40}(?:auth|secret|verif|guard|assert)\w{0,40}\s{0,4}\(/i;
 const BUNDLED = /^(public|static|resources|src-tauri\/(resources|assets|icons))\//;
 const BIG_INSTALLER = 50 * 1024 * 1024;
 
@@ -190,13 +191,13 @@ export function scanCostFile(file, text) {
   if (isRoute && !PERSONAL.test(text) && !/s-maxage|max-age=[1-9]|revalidate\s*=\s*[1-9]/.test(text)) { const i = lines.findIndex(l => /no-store|force-dynamic/.test(l)); if (i >= 0) push('cost.no-cache', i, lines[i].trim()); }
   if (GATE_FILE.test(file)) {
     if (GATE_ROOT.test(file)) {
-      const wide = lines.findIndex(l => /matcher\s*:\s*\[?\s*['"`]\/(\(\.\*\)|:path\*)['"`]/.test(l));
+      const wide = lines.findIndex(l => /matcher\s{0,20}:\s{0,20}\[?\s{0,20}['"`]\/(?:\(\.\*\)|:path\*)['"`]/.test(cut(l)));
       if (!/\bmatcher\b/.test(text)) push('cost.gate-all', Math.max(0, lines.findIndex(l => /\bexport\b/.test(l))), 'matcher 없음');
       else if (wide >= 0) push('cost.gate-all', wide, lines[wide].trim());
     }
-    if (!HAS_LIMIT.test(text)) { const i = lines.findIndex(l => GATE_CALL.test(l)); if (i >= 0) push('cost.gate-no-timeout', i, lines[i].trim()); }
+    if (!HAS_LIMIT.test(text)) { const i = lines.findIndex(l => GATE_CALL.test(cut(l))); if (i >= 0) push('cost.gate-no-timeout', i, lines[i].trim()); }
   }
-  if (isRoute && READS_USER.test(text) && !/\bprivate\b/.test(text)) { const i = lines.findIndex(l => /s-maxage\s*=\s*[1-9$]/.test(l)); if (i >= 0) push('cost.cache-personal', i, lines[i].trim()); }
+  if (isRoute && !/\bprivate\b/.test(text) && lines.some(l => READS_USER.test(cut(l)))) { const i = lines.findIndex(l => /s-maxage\s*=\s*[1-9$]/.test(l)); if (i >= 0) push('cost.cache-personal', i, lines[i].trim()); }
   if (DATA_URL.test(text) && !TO_STORAGE.test(text) && !/qrcode/i.test(text)) { const i = lines.findIndex(l => DB_WRITE.test(l)); if (i >= 0) push('cost.data-url-db', i, lines[i].trim()); }
   for (const a of busyAnimations(text)) push('cost.anim-busy', a.index, `${a.name}: ${a.props.join(', ')}`);
   if (usesLink) {
@@ -222,7 +223,7 @@ export function scanCost(root) {
   let codeFiles = 0;
   const codePaths = [];
   const rels = new Set(files.map(rel));
-  const rootPkg = readJsonSafe(path.join(root, 'package.json')) || {};
+  const rootPkg = readJsonCapped(path.join(root, 'package.json'), 1024 * 1024) || {};
   const rootDeps = { ...(rootPkg.dependencies || {}), ...(rootPkg.devDependencies || {}) };
   const desktop = rels.has('src-tauri/tauri.conf.json') || Boolean(rootDeps.electron || rootDeps['electron-builder'] || rootDeps['@tauri-apps/cli']);
   let bundled = 0, gitDeployOff = false;
@@ -256,7 +257,8 @@ export function scanCost(root) {
     const full = path.join(root, hit);
     try { assertSafeSource(root, root, full); } catch { continue; }
     const text = read(full); if (text == null || /cost-ok/.test(text)) continue;
-    if (!CRON_GUARD.test(text)) found.push({ id: 'cost.cron-open', file: hit, line: Math.max(0, text.split('\n').findIndex(l => /export\s+(default|async|function|const)/.test(l))) + 1, note: p });
+    const tl = text.split('\n');
+    if (!tl.some(l => CRON_GUARD.test(cut(l)))) found.push({ id: 'cost.cron-open', file: hit, line: Math.max(0, tl.findIndex(l => /export\s+(default|async|function|const)/.test(cut(l)))) + 1, note: cleanReason(redactString(p)).slice(0, 90) });
   }
   if (desktop && bundled > BIG_INSTALLER) found.push({ id: 'cost.installer-bulk', file: 'public · resources', line: 0, note: `${Math.round(bundled / 1048576)}MB` });
   // 깃 연동 자동 배포를 꺼 둔 저장소는 명령줄 배포가 유일한 길이라 겹치지 않는다.
@@ -265,7 +267,7 @@ export function scanCost(root) {
 
 // 배포하는 곳 짐작(설정 파일·패키지 기준).
 export function detectHosts(root) {
-  const pkg = readJsonSafe(path.join(root, 'package.json')) || {};
+  const pkg = readJsonCapped(path.join(root, 'package.json'), 1024 * 1024) || {};
   const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
   const has = f => fs.existsSync(path.join(root, f));
   const hosts = new Set();

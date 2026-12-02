@@ -234,6 +234,7 @@ export const GUIDE_ITEMS = [
     score: c => (c.findings['cost.shared-ip-api'] ? 84 : c.store === 'supabase' && c.login !== 'none' && ['class', 'grade', 'school'].includes(c.scale) ? 62 : ['class', 'grade', 'school'].includes(c.scale) ? 30 : 0),
     steps: [
       { open: 'https://supabase.com/dashboard/project/_/auth/rate-limits', label: 'Supabase 요청 한도 화면', button: '가입 · 로그인(sign-ups and sign-ins)과 익명 로그인(anonymous users) 한도를 한 반 인원의 두세 배로 올리고 Save' },
+      { say: '이 한도는 프로젝트 전체에 걸려서, 올리면 비밀번호를 마구 넣어 보는 시도도 그만큼 쉬워져요. 올릴 때는 Authentication 의 Attack Protection 에서 봇 막기(CAPTCHA)를 켜는 것도 함께 보고, 수업 · 행사가 끝나면 되돌려요. 메일 보내기 한도는 여기서 올리지 않아요.' },
       { say: '깃허브처럼 바깥 서비스를 학생 브라우저에서 직접 부르는 코드가 있으면, 서버 함수가 대신 받아 몇 분 보관한 답을 나눠 주게 AI 에게 부탁해요(깃허브는 로그인 없이 주소 하나당 한 시간 60번).' },
       { say: '수업 전에 학교 컴퓨터에서 앱을 직접 열어 봐요. 학교 인터넷은 일부 바깥 주소를 막아서, 집에서는 되던 내려받기 · 로그인이 교실에서만 안 될 수 있어요.' },
       { say: '컴퓨터 고유 번호 같은 기기 정보로 사람을 구분하지 않게 해요. 학교 컴퓨터는 한 대를 그대로 복사해 설치하는 일이 많아 수십 대가 같은 번호를 가져요. 무료 횟수를 기기별로 나눴다가 새로 설치한 선생님께 "다 썼어요"가 뜬 적이 있어요.' },
@@ -296,7 +297,7 @@ export const GUIDE_ITEMS = [
     why: '열쇠가 등록돼 있다는 것과 지금 되는 것은 달라요. 연수용으로 준비한 열쇠 55개가 모두 죽어 있었는데 나눠 주는 화면은 멀쩡해서 당일에야 안 적이 있어요. 잔액도 계정 전체 잔액과 그 열쇠에 정해 둔 한도가 따로예요.',
     score: c => (c.ai === 'teacher' || (!c.ai && c.aiVendors.length) ? (c.event === 'yes' || big(c.scale) ? 66 : 46) : c.ai === 'user' ? 40 : 0),
     steps: [
-      { say: 'AI 에게 "지금 서버에 넣어 둔 AI 열쇠로 가장 짧은 질문을 한 번 보내 답이 오는지 확인해줘"라고 부탁해요. 수업 · 연수 전날 한 번, 당일 아침에 한 번 해요.' },
+      { say: 'AI 에게 "지금 서버에 넣어 둔 AI 열쇠로 가장 짧은 질문을 한 번 보내 답이 오는지 확인해줘. 열쇠 값은 화면에 찍지 말고 결과(성공 · 오류 번호)만 알려줘"라고 부탁해요. 수업 · 연수 전날 한 번, 당일 아침에 한 번 해요.' },
       { open: 'https://platform.openai.com/settings/organization/limits', label: 'OpenAI 한도 화면', button: '이번 달 쓴 금액과 남은 한도 보기', vendor: 'openai' },
       { open: 'https://platform.claude.com/usage', label: 'Claude 사용량 화면', button: '이번 달 쓴 금액 보기', vendor: 'anthropic' },
       { open: 'https://aistudio.google.com/', label: 'Google AI Studio 화면', button: '왼쪽 Dashboard > Usage and Limits 에서 오늘 남은 횟수 보기', vendor: 'gemini' },
