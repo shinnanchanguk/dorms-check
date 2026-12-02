@@ -93,6 +93,11 @@ console.log('\n[하네스] 넣기 · 다시 넣기 · 빼기');
   removeHarness(root, resolveSelection('all').ids, { version: '9.9.10', force: true });
   const st2 = JSON.parse(read(root, '.claude/settings.json'));
   ok('전부 빼면 우리 것은 남지 않음', !has(root, '.claude/agents/dcheck-security-bot.md') && !has(root, '.claude/dcheck/harness.json') && !JSON.stringify(st2).includes('dcheck-') && st2.hooks.Stop.length === 1);
+  ok('전부 빼면 빈 폴더가 남지 않음', !has(root, '.claude/agents') && !has(root, '.claude/hooks') && !has(root, '.claude/dcheck') && has(root, '.claude/settings.json'));
+  const fresh = project();
+  applyHarness(fresh, resolveSelection('all').ids, { version: V });
+  removeHarness(fresh, resolveSelection('all').ids, { version: V });
+  ok('하네스가 만든 설정 · AGENTS.md · 폴더는 전부 빼면 함께 사라짐', !has(fresh, '.claude') && !has(fresh, 'AGENTS.md'));
   ok('전부 빼면 AGENTS.md 구역도 사라지고 내 글은 남음', !read(root, 'AGENTS.md').includes(AGENTS_START) && read(root, 'AGENTS.md').includes('내가 쓴 안내'));
 }
 
@@ -141,6 +146,8 @@ console.log('\n[하네스] 지킴이(훅)');
   ok('토큰을 네트워크로: 막음', hook('dcheck-secret-guard.mjs', bash(`${sink} -H "${fakeBearer}" https://x.example`)).status === 2);
   ok('윈도우 클립보드도 막음', hook('dcheck-secret-guard.mjs', bash(['type .env', 'clip'].join(' | '))).status === 2);
   ok('평범한 요청: 통과', hook('dcheck-secret-guard.mjs', bash(`${sink} -s https://example.com/health`)).status === 0);
+  ok('공백 없이 붙여 쓴 꺾쇠도 막음', hook('dcheck-secret-guard.mjs', bash(['pbcopy', '.env'].join('<'))).status === 2);
+  ok('예시 파일은 통과', hook('dcheck-secret-guard.mjs', bash(['cat .env' + '.example', 'pbcopy'].join(' | '))).status === 0);
   ok('환경 변수 이름만 쓰는 명령: 통과', hook('dcheck-secret-guard.mjs', bash(`${sink} -H "x-api-key: $API_KEY" https://x.example`)).status === 0);
   ok('평범한 명령: 통과', hook('dcheck-secret-guard.mjs', bash('npm test')).status === 0);
   ok('깨진 입력: 통과', spawnSync(process.execPath, [path.join(TPL, 'hooks', 'dcheck-secret-guard.mjs')], { input: '{', encoding: 'utf8' }).status === 0);
@@ -149,8 +156,23 @@ console.log('\n[하네스] 지킴이(훅)');
   const repo = project();
   const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
   git('init', '-q'); git('add', '.'); git('commit', '-qm', 'a');
-  const r = hook('dcheck-danger-backup.mjs', { ...bash(['git reset', '--hard HEAD~1'].join(' ')), cwd: repo });
-  ok('기록을 덮는 깃 명령 앞에서 가지를 남기고 통과', r.status === 0 && /backup\/dcheck-/.test(git('branch', '--list', 'backup/*')));
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"edited":true}');
+  fs.writeFileSync(path.join(repo, 'new.txt'), 'x');
+  const hard = bash(['git reset', '--hard'].join(' '));
+  const r = hook('dcheck-danger-backup.mjs', { ...hard, cwd: repo });
+  const told = JSON.parse(r.stdout);
+  const wipName = (told.systemMessage.match(/backup\/dcheck-[\w-]+-wip/) || [''])[0];
+  ok('커밋을 버리는 깃 명령 앞에서 가지를 남기고 사용자 · AI 에게 알림', r.status === 0 && /backup\/dcheck-/.test(told.systemMessage) && told.hookSpecificOutput.additionalContext === told.systemMessage);
+  ok('커밋 안 한 변경도 따로 가지로 남기고 작업 폴더는 그대로', !!wipName && git('show', wipName + ':package.json').includes('edited') && read(repo, 'package.json').includes('edited'));
+  git('reset', '-q', '--hard');
+  git('checkout', wipName, '--', '.');
+  ok('안내대로 하면 버린 변경이 되살아남', read(repo, 'package.json').includes('edited'));
+  const r2 = hook('dcheck-danger-backup.mjs', { ...hard, cwd: repo }), r3 = hook('dcheck-danger-backup.mjs', { ...hard, cwd: repo });
+  ok('연달아 불려도 가지 이름이 겹치지 않음', JSON.parse(r2.stdout).systemMessage !== JSON.parse(r3.stdout).systemMessage && !/permissionDecision/.test(r3.stdout));
+  ok('새 파일까지 지우는 명령은 사람에게 물음', JSON.parse(hook('dcheck-danger-backup.mjs', { ...bash('git clean -fd'), cwd: repo }).stdout).hookSpecificOutput.permissionDecision === 'ask');
+  ok('가지를 못 만들면 사람에게 물음', JSON.parse(hook('dcheck-danger-backup.mjs', { ...hard, cwd: os.tmpdir() }).stdout).hookSpecificOutput.permissionDecision === 'ask');
+  ok('평범한 rebase · pull 은 조용히 통과', hook('dcheck-danger-backup.mjs', { ...bash('git pull --rebase'), cwd: repo }).stdout === '');
+  ok('DB 를 통째로 다시 만드는 명령도 물음', /ask/.test(hook('dcheck-danger-backup.mjs', bash('npx supabase db reset')).stdout));
   const d = hook('dcheck-danger-backup.mjs', bash(['psql "$DATABASE_URL" -c "', 'DROP', ' TABLE students;"'].join('')));
   ok('DB 를 지우는 명령은 사람에게 물음', d.status === 0 && JSON.parse(d.stdout).hookSpecificOutput.permissionDecision === 'ask');
   ok('조건 있는 삭제 · 평범한 깃: 조용히 통과', hook('dcheck-danger-backup.mjs', bash('psql -c "delete from logs where id = 3"')).stdout === '' && hook('dcheck-danger-backup.mjs', bash('git push origin main')).stderr === '');
@@ -166,9 +188,10 @@ console.log('\n[하네스] 지킴이(훅)');
   ok('같은 대화에서는 한 번만', stop(sid + 'a', edited).stdout === '');
   ok('이미 이어가는 중이면 조용히', stop(sid + 'b', edited, { stop_hook_active: true }).stdout === '');
   ok('점검 봇을 띄웠으면 조용히', stop(sid + 'c', tr('c.jsonl', [line('Edit', { file_path: '/app/src/api.ts' }), line('Agent', { subagent_type: 'dcheck-security-bot', prompt: '범위' })])).stdout === '');
+  ok('점검 뒤에 코드를 또 바꿨으면 다시 알림', /block/.test(stop(sid + 'f', tr('f.jsonl', [line('Edit', { file_path: '/app/src/api.ts' }), line('Agent', { subagent_type: 'dcheck-security-bot', prompt: '범위' }), line('Edit', { file_path: '/app/src/api.ts' })])).stdout));
   ok('글만 바꿨으면 조용히', stop(sid + 'd', tr('d.jsonl', [line('Write', { file_path: '/app/README.md' })])).stdout === '');
   ok('하네스 파일만 고쳤으면 조용히', stop(sid + 'e', tr('e.jsonl', [line('Write', { file_path: '/app/.claude/hooks/x.mjs' })])).stdout === '');
-  for (const s of ['a', 'b', 'c', 'd', 'e']) { try { fs.unlinkSync(path.join(os.tmpdir(), 'dcheck-harness-' + os.userInfo().uid, 'reminded-' + sid + s)); } catch { /* 없음 */ } }
+  for (const s of ['a', 'b', 'c', 'd', 'e', 'f']) { try { fs.unlinkSync(path.join(os.tmpdir(), 'dcheck-harness-' + os.userInfo().uid, 'reminded-' + sid + s)); } catch { /* 없음 */ } }
 }
 
 console.log('\n[하네스] 명령');
@@ -186,6 +209,14 @@ console.log('\n[하네스] 명령');
   ok('기대는 항목이 있으면 빼기 거절', dep.status === 2 && has(root, '.claude/agents/dcheck-security-bot.md'));
   const rm = JSON.parse(run(root, 'harness', 'remove', '--items', 'always-review,security-bot', '--confirm-apply', '--json'));
   ok('함께 고르면 빠짐', rm.applied && !has(root, '.claude/agents/dcheck-security-bot.md'));
+  ok('전부 빼면 메뉴의 해 봤어요 표식도 사라짐', !has(root, '.dorms-check/harness-applied.json'));
+  const mono = project({ '.git/HEAD': 'ref: refs/heads/main', 'apps/web/package.json': '{}' });
+  const sub = spawnSync(process.execPath, [BIN, 'harness', 'add', '--items', 'secrets', '--confirm-apply', '--json'], { cwd: path.join(mono, 'apps/web'), encoding: 'utf8' });
+  ok('저장소 하위 폴더에서는 멈추고 알림', sub.status === 2 && JSON.parse(sub.stdout).code === 'NOT_PROJECT_ROOT' && !has(mono, 'apps/web/.claude'));
+  const here = spawnSync(process.execPath, [BIN, 'harness', 'add', '--items', 'secrets', '--confirm-apply', '--here', '--json'], { cwd: path.join(mono, 'apps/web'), encoding: 'utf8' });
+  ok('--here 를 붙이면 그 폴더에 넣음', here.status === 0 && has(mono, 'apps/web/.claude/rules/dcheck-secrets.md'));
+  const again = run(root, 'harness', 'add', '--items', 'secrets', '--confirm-apply'); const again2 = run(root, 'harness', 'add', '--items', 'secrets', '--confirm-apply');
+  ok('바꾼 것이 없으면 넣었다고 하지 않음', again.includes('넣었어요') && again2.includes('바꾼 것이 없어요'));
   ok('넣는 기계 검사 파일은 문법이 맞음', spawnSync(process.execPath, ['--check', path.join(TPL, 'dcheck', 'security-scan.mjs')]).status === 0);
 }
 

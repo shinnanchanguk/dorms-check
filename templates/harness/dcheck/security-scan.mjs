@@ -76,14 +76,14 @@ function changedFiles() {
     if (!r.error && r.status === 0) for (const l of r.stdout.split('\n')) if (l.trim()) out.add(l.trim());
   }
   return [...out].filter(f => {
-    if (f.startsWith('-') || f.includes('\0')) return false;
+    if (f.startsWith('-') || f.includes('\0') || f.startsWith('.claude/')) return false;
     try { const st = fs.lstatSync(path.join(ROOT, f)); return st.isFile() && st.size < 2 * 1024 * 1024; } catch { return false; }
   });
 }
 
 const changed = changedFiles();
 console.log(`도름스체크 하네스 기계 검사  mode=${MODE}  ${new Date().toISOString()}`);
-console.log(`바뀐 파일 ${changed.length}개 (baseline 은 이 파일 중심, deep 은 저장소 전체)`);
+console.log(`바뀐 파일 ${changed.length}개 (baseline 에서 semgrep 은 이 파일만, 나머지 검사는 저장소 전체를 봐요)`);
 
 // 1) dcheck scan: 비밀값 · 브라우저 묶음의 비밀 · 위험한 코드 · Supabase 마이그레이션(RLS) · 헤더 설정
 head('도름스체크 scan (코드만)');
@@ -93,11 +93,15 @@ head('도름스체크 scan (코드만)');
   const r = cli ? run(process.execPath, [cli, ...scanArgs], { timeout: 240000 }) : WIN ? { stdout: '' } : run('npx', scanArgs, { timeout: 240000 });
   let parsed = null;
   try { parsed = JSON.parse(String(r.stdout || '').slice(String(r.stdout || '').indexOf('{'))); } catch { /* 아래에서 처리 */ }
-  if (parsed) {
-    const items = (parsed.results || parsed.items || parsed.findings || []).filter(x => x && !['pass', 'ok', 'skip'].includes(String(x.status || x.verdict || '').toLowerCase()));
-    if (!items.length) note('눈에 띄는 항목 없음(자세한 내용은 .dorms-check/ 의 보고서)');
-    else show(items.map(x => `[${x.status || x.verdict || '?'}] ${x.id || x.code || ''} ${x.title || x.message || ''} ${x.file ? '@ ' + x.file + (x.line ? ':' + x.line : '') : ''}`).join('\n'));
-    note('전체 결과: npx 명령 뒤에 report 를 붙여 읽을 수 있어요.');
+  if (parsed && Array.isArray(parsed.results)) {
+    // 통과 · 해당 없음은 빼고, 어디서 걸렸는지(파일:줄)를 함께 보여 준다.
+    const items = parsed.results.filter(x => x && !['pass', 'ok', 'skip', 'na'].includes(String(x.status || '').toLowerCase()));
+    if (!items.length) note('눈에 띄는 항목 없음');
+    else show(items.map(x => {
+      const hits = Array.isArray(x.evidence?.hits) ? x.evidence.hits.slice(0, 5).map(h => `${h.file}${h.line ? ':' + h.line : ''}`).join(', ') : '';
+      return `[${x.status}] ${x.id} ${String(x.observed || '').slice(0, 160)}${hits ? ' @ ' + hits : ''}`;
+    }).join('\n'));
+    note(`자세한 보고서: npx -y ${DCHECK_URL} report`);
   } else { skipped.push('dcheck scan'); note('돌리지 못했어요(네트워크 또는 Node 20 이상 필요). 보고에 "dcheck scan 미실행"이라고 적으세요.'); }
   try {
     const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
@@ -114,7 +118,9 @@ if (have('semgrep')) {
   if (!targets.length) note('바뀐 파일이 없어 건너뜀');
   else {
     const r = run('semgrep', [...confs, '--metrics=off', '--timeout', '60', '--quiet', '--', ...targets], { timeout: 300000 });
-    if (!show(r.stdout)) note('걸린 것 없음');
+    // semgrep 은 0(없음) · 1(걸림)만 정상이다. 그 밖(규칙을 못 받음 등)은 돌리지 못한 것으로 적는다.
+    if (r.error || ![0, 1].includes(r.status)) { skipped.push('semgrep(실패)'); note('돌리지 못했어요: ' + clean(String(r.stderr || r.error?.message || '').split('\n').find(l => l.trim()) || '알 수 없는 오류').slice(0, 200)); }
+    else if (!show(r.stdout)) note('걸린 것 없음');
   }
 } else { skipped.push('semgrep'); note('건너뜀(깔려 있지 않음). 깔려면: brew install semgrep 또는 pipx install semgrep'); }
 
@@ -122,13 +128,16 @@ if (have('semgrep')) {
 head('Gitleaks (비밀값)');
 if (have('gitleaks')) {
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dcheck-gl-')), 'r.json');
-  run('gitleaks', ['detect', '--source', '.', '--no-git', '--no-banner', '--redact', '--report-format', 'json', '--report-path', tmp]);
-  let found = [];
-  try { found = JSON.parse(fs.readFileSync(tmp, 'utf8')); } catch { /* 없음 */ }
+  const gr = run('gitleaks', ['detect', '--source', '.', '--no-git', '--no-banner', '--redact', '--report-format', 'json', '--report-path', tmp]);
+  let found = null;
+  try { found = JSON.parse(fs.readFileSync(tmp, 'utf8')); } catch { /* 보고 파일이 없으면 실패 */ }
   try { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); } catch { /* 남아도 값은 가려져 있다 */ }
-  if (found.length) show(found.map(f => `[${f.RuleID}] ${f.File}:${f.StartLine}`).join('\n'));
-  if (['.gitleaks.toml', '.gitleaksignore'].some(f => fs.existsSync(path.join(ROOT, f)))) note('참고: 저장소에 gitleaks 설정(.gitleaks.toml · .gitleaksignore)이 있어요. 허용 목록으로 빠진 것이 없는지 그 파일을 확인하세요.');
-  note(`gitleaks ${found.length}건(값은 가려서 보여요. 시험용 가짜 값인지 파일을 열어 확인하세요)`);
+  if (gr.error || ![0, 1].includes(gr.status) || !Array.isArray(found)) { skipped.push('gitleaks(실패)'); note('돌리지 못했어요. 보고에 "gitleaks 미실행"이라고 적으세요.'); }
+  else {
+    if (found.length) show(found.map(f => `[${f.RuleID}] ${f.File}:${f.StartLine}`).join('\n'));
+    if (['.gitleaks.toml', '.gitleaksignore'].some(f => fs.existsSync(path.join(ROOT, f)))) note('참고: 저장소에 gitleaks 설정(.gitleaks.toml · .gitleaksignore)이 있어요. 허용 목록으로 빠진 것이 없는지 그 파일을 확인하세요.');
+    note(`gitleaks ${found.length}건(값은 가려서 보여요. 시험용 가짜 값인지 파일을 열어 확인하세요)`);
+  }
 } else { skipped.push('gitleaks'); note('건너뜀(깔려 있지 않음). 깔려면: brew install gitleaks'); }
 
 if (MODE === 'deep') {

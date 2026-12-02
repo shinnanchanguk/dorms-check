@@ -126,7 +126,7 @@ export const HARNESS_ITEMS = [
   {
     id: 'danger-backup', group: 'guard', recommended: false, requires: [],
     title: '되돌리기 어려운 명령 앞에 안전장치',
-    what: '깃 기록을 덮는 명령(강제 올리기 · reset --hard) 앞에서는 지금 상태를 가지로 남기고 그대로 진행하고, DB 자료를 지우는 명령 앞에서는 선생님께 물어봐요.',
+    what: '커밋이나 작업 중인 파일을 버리는 깃 명령(강제 올리기 · reset --hard · restore .) 앞에서는 지금 커밋과 커밋 안 한 변경을 가지로 남기고 그대로 진행해요. 남겨 둘 방법이 없는 명령(새 파일까지 지우는 git clean, DB 자료를 지우는 명령) 앞에서는 선생님께 물어봐요.',
     why: 'AI 가 "깔끔하게 정리"하다가 며칠 치 작업이나 운영 자료를 지운 사례가 있어요.',
     side: 'Claude Code 에서만 동작해요. backup/dcheck-… 가지가 쌓이니 가끔 지워 주세요.',
     files: [{ src: 'hooks/dcheck-danger-backup.mjs', dest: '.claude/hooks/dcheck-danger-backup.mjs' }],

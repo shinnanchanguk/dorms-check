@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const CODE = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rs', '.java', '.rb', '.php', '.swift', '.kt', '.vue', '.svelte', '.sql', '.cs', '.dart']);
+// 마지막 점검 뒤에 코드를 또 바꿨으면 다시 알린다. 셸 명령으로 고친 파일 · 다른 에이전트가 고친 파일은 여기서 보이지 않는다(보조 장치).
+const CODE = new Set(['.html', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rs', '.java', '.rb', '.php', '.swift', '.kt', '.vue', '.svelte', '.sql', '.cs', '.dart']);
 const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SPAWN = new Set(['Task', 'Agent', 'Workflow']);
 const BOT = /dcheck-security-bot|security-bot|security-deep-review|보안 점검 봇/;
@@ -36,13 +37,12 @@ try {
       if (EDIT.has(b.name)) {
         const fp = String(input.file_path || input.notebook_path || '').toLowerCase();
         // 하네스 자신의 파일(.claude/)을 고친 것은 앱 코드 변경으로 치지 않는다.
-        if (CODE.has(path.extname(fp)) && !/[\\/]\.claude[\\/]/.test(fp)) changed = true;
+        if (CODE.has(path.extname(fp)) && !/[\\/]\.claude[\\/]/.test(fp)) { changed = true; reviewed = false; }
       } else if (SPAWN.has(b.name)) {
         let blob = ''; try { blob = JSON.stringify(input); } catch { /* 무시 */ }
         if (BOT.test(blob)) reviewed = true;
       }
     }
-    if (reviewed) break;
   }
   if (!changed || reviewed) process.exit(0);
   fs.mkdirSync(flagDir, { recursive: true, mode: 0o700 });

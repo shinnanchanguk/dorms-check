@@ -4,6 +4,7 @@
 도름스체크 `dcheck harness` 가 넣은 파일이다. 프로젝트에 맞는 항목을 아래에 더해도 된다(이 파일을 고치면 `dcheck harness` 가 '고친 파일'로 보고 덮어쓰지 않는다).
 Claude Code 를 쓰면 공식 security-guidance 플러그인을 함께 켜 두면 좋다(파일을 쓸 때 자동 경고). 이 점검표는 그 위에서 사람이 따지듯 하나씩 보는 층이다.
 어느 유형에도 안 들어가도 **공통**은 항상 본다.
+아래 `dcheck <명령>` 은 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v__DCHECK_VERSION__.tar.gz <명령>` 을 줄여 쓴 것이다.
 
 ## 공통 (항상)
 - [ ] **하드코딩 시크릿**: 키·토큰·비번·커넥션스트링이 코드/로그/빌드 산출물/커밋에 노출되지 않는가(`.env`·시크릿 매니저 사용).

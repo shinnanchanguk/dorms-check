@@ -31,13 +31,15 @@ function readPlain(root, rel) {
 
 function readManifest(root) {
   const text = readPlain(root, HARNESS_MANIFEST);
-  if (typeof text !== 'string') return { version: '', files: {} };
+  if (typeof text !== 'string') return { version: '', files: {}, created: [] };
   try {
     const j = JSON.parse(text);
     const files = {};
     if (j && typeof j.files === 'object' && j.files) for (const [k, v] of Object.entries(j.files)) if (typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)) files[k] = v;
-    return { version: typeof j.version === 'string' ? j.version.slice(0, 40) : '', files };
-  } catch { return { version: '', files: {} }; }
+    // created: 하네스가 새로 만든 공용 파일(빼고 나서 비면 지운다). 이 두 이름 말고는 받지 않는다.
+    const created = Array.isArray(j.created) ? j.created.filter(c => c === SETTINGS_FILE || c === AGENTS_FILE) : [];
+    return { version: typeof j.version === 'string' ? j.version.slice(0, 40) : '', files, created };
+  } catch { return { version: '', files: {}, created: [] }; }
 }
 
 export function hookCommand(file) { return `node "$CLAUDE_PROJECT_DIR/${file}"`; }
@@ -157,20 +159,22 @@ export function planHarness(root, ids, { version, force = false } = {}) {
   return { ids, writes, hooks, hooksHeld, hooksHeldRegistered, settingsAction, agentsAction, changes: writes.filter(w => ['create', 'update', 'overwrite'].includes(w.action)).length + (['create', 'update'].includes(settingsAction) ? 1 : 0) + (['create', 'update'].includes(agentsAction) ? 1 : 0) };
 }
 
-function writeManifest(root, version, drop = []) {
+function writeManifest(root, version, drop = [], created = null) {
   const manifest = readManifest(root);
+  if (created) manifest.created = [...new Set(created)];
   for (const d of drop) delete manifest.files[d];
   for (const item of HARNESS_ITEMS) for (const f of item.files) {
     const cur = readPlain(root, f.dest);
     if (typeof cur === 'string' && cur === templateText(f.src, version)) manifest.files[f.dest] = sha256(cur);
   }
   if (!Object.keys(manifest.files).length) { try { safeUnlink(root, path.join(root, HARNESS_MANIFEST)); } catch { /* 없음 */ } return; }
-  safeWrite(root, path.join(root, HARNESS_MANIFEST), JSON.stringify({ $comment: 'dcheck harness 가 넣은 파일의 지문. 선생님이 고친 파일을 덮지 않으려고 둔다.', version, files: manifest.files }, null, 2) + '\n');
+  safeWrite(root, path.join(root, HARNESS_MANIFEST), JSON.stringify({ $comment: 'dcheck harness 가 넣은 파일의 지문. 선생님이 고친 파일을 덮지 않으려고 둔다.', version, files: manifest.files, created: manifest.created }, null, 2) + '\n');
 }
 
 export function applyHarness(root, ids, { version, force = false } = {}) {
   const plan = planHarness(root, ids, { version, force });
   const done = [];
+  const created = readManifest(root).created;
   for (const w of plan.writes) {
     if (!['create', 'update', 'overwrite'].includes(w.action)) continue;
     safeWrite(root, path.join(root, w.dest), templateText(w.src, version));
@@ -179,15 +183,17 @@ export function applyHarness(root, ids, { version, force = false } = {}) {
   if (['create', 'update'].includes(plan.settingsAction)) {
     // 지금 판 그대로인 훅 파일만 등록한다. 내용이 다른 파일(선생님이 고쳤거나, 남이 준 저장소에 미리 있던 것)은 --force 일 때만.
     const present = plan.hooks.filter(h => !plan.hooksHeld.includes(h.file));
+    if (plan.settingsAction === 'create') created.push(SETTINGS_FILE);
     safeWrite(root, path.join(root, SETTINGS_FILE), JSON.stringify(withHooks(readSettings(root), present, []), null, 2) + '\n');
     done.push(SETTINGS_FILE);
   }
   if (['create', 'update'].includes(plan.agentsAction)) {
     const cur = readPlain(root, AGENTS_FILE);
+    if (plan.agentsAction === 'create') created.push(AGENTS_FILE);
     safeWrite(root, path.join(root, AGENTS_FILE), withAgentsBlock(cur, agentsBlock([...new Set([...installedIds(root, version), ...ids])])));
     done.push(AGENTS_FILE);
   }
-  writeManifest(root, version);
+  writeManifest(root, version, [], created);
   return { plan, written: done };
 }
 
@@ -212,15 +218,31 @@ export function removeHarness(root, ids, { version, force = false } = {}) {
   const plan = planRemove(root, ids, { version, force });
   if (plan.dependents.length) return { plan, removed: [], blocked: true };
   const removed = [];
+  const created = readManifest(root).created;
+  // 빈 폴더만 지운다(링크 · 폴더 밖 · 내용이 남은 폴더는 그대로).
+  const tidyDir = rel => { try { const abs = path.join(root, rel); assertSafeTarget(root, path.join(abs, '_')); if (fs.lstatSync(abs).isDirectory()) fs.rmdirSync(abs); } catch { /* 비어 있지 않음 */ } };
   // 훅 등록부터 푼다(파일이 먼저 사라지면 그 사이 훅이 없는 파일을 부른다).
-  if (plan.settingsAction === 'update') { safeWrite(root, path.join(root, SETTINGS_FILE), JSON.stringify(withHooks(readSettings(root), [], plan.hooks), null, 2) + '\n'); removed.push(SETTINGS_FILE + ' (훅 등록)'); }
-  for (const d of plan.deletes) if (d.action === 'delete') { safeUnlink(root, path.join(root, d.dest)); removed.push(d.dest); }
+  if (plan.settingsAction === 'update') {
+    const next = withHooks(readSettings(root), [], plan.hooks);
+    // 하네스가 만든 설정 파일이고 남은 것이 없으면 파일째 지운다.
+    if (created.includes(SETTINGS_FILE) && !Object.keys(next).length) { safeUnlink(root, path.join(root, SETTINGS_FILE)); removed.push(SETTINGS_FILE); }
+    else { safeWrite(root, path.join(root, SETTINGS_FILE), JSON.stringify(next, null, 2) + '\n'); removed.push(SETTINGS_FILE + ' (훅 등록)'); }
+  }
+  for (const d of plan.deletes) if (d.action === 'delete') {
+    safeUnlink(root, path.join(root, d.dest)); removed.push(d.dest);
+    for (let dir = path.posix.dirname(d.dest); dir && dir !== '.' && dir !== '.claude'; dir = path.posix.dirname(dir)) tidyDir(dir);
+  }
   const cur = readPlain(root, AGENTS_FILE);
   if (typeof cur === 'string') {
     const next = withAgentsBlock(cur, agentsBlock(installedIds(root, version)));
-    if (next !== null && next !== cur) { safeWrite(root, path.join(root, AGENTS_FILE), next); removed.push(AGENTS_FILE + ' (구역 갱신)'); }
+    if (next !== null && next !== cur) {
+      if (created.includes(AGENTS_FILE) && !next.trim()) { safeUnlink(root, path.join(root, AGENTS_FILE)); removed.push(AGENTS_FILE); }
+      else { safeWrite(root, path.join(root, AGENTS_FILE), next); removed.push(AGENTS_FILE + ' (구역 갱신)'); }
+    }
   }
-  writeManifest(root, version, plan.deletes.filter(d => d.action === 'delete').map(d => d.dest));
+  writeManifest(root, version, plan.deletes.filter(d => d.action === 'delete').map(d => d.dest), created.filter(c => readPlain(root, c) !== null));
+  tidyDir('.claude/dcheck');
+  tidyDir('.claude');
   return { plan, removed, blocked: false };
 }
 

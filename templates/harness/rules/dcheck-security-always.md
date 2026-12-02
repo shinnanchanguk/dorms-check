@@ -27,4 +27,6 @@
 
 ## 구축 전 · 중 · 후
 
+아래 `dcheck <명령>` 은 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v__DCHECK_VERSION__.tar.gz <명령>` 을 줄여 쓴 것이다.
+
 이 규칙은 **만드는 중**의 그물이다. 만들기 전에는 `dcheck design` 으로 로그인 · 자료 보관 · 권한을 먼저 정하고, 다 만든 뒤에는 `dcheck scan`(공개 주소 포함)과 `dcheck audit`(전체 감사), 학교에서 쓸 때는 `dcheck ops` 로 닫는다.

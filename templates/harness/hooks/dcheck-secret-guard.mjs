@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 function verdict(cmd) {
   if (typeof cmd !== 'string' || !cmd.trim() || cmd.length > 20000) return null;
   const low = cmd.toLowerCase();
-  const sink = /(^|[\s;&|(])(pbcopy|clip(\.exe)?|xclip|xsel|wl-copy|set-clipboard|curl|wget|nc|ncat|netcat|invoke-webrequest|invoke-restmethod|iwr|irm)(\s|$)/.test(low);
+  const sink = /(^|[\s;&|(])(pbcopy|clip(\.exe)?|xclip|xsel|wl-copy|set-clipboard|curl|wget|nc|ncat|netcat|invoke-webrequest|invoke-restmethod|iwr|irm)(\s|<|$)/.test(low);
   if (!sink) return null;
   if (low.includes('-----begin')) return '개인 키 블록';
   if (/:\/\/[^/@\s:]{1,200}:[^/@\s]{1,200}@/.test(cmd)) return '비밀번호가 든 접속 주소';
@@ -16,7 +16,10 @@ function verdict(cmd) {
   if (/authorization:\s*bearer\s+[a-z0-9._-]{10,}/.test(low)) return 'Authorization 토큰';
   const kv = cmd.match(/(?:api[_-]?key|secret|token|password|passwd|access[_-]?key|private[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']?([A-Za-z0-9/_+.$-]{12,})/i);
   if (kv && !kv[1].startsWith('$')) return '키=값 모양의 비밀값';
-  if (/(<\s*[^\s|>;]{0,200}\.(env|pem|npmrc)\b|\b(cat|type|get-content)\s+[^\s|;]{0,200}\.(env|pem|npmrc)\b|@[^\s]{0,200}\.(env|pem)\b|\b(id_rsa|id_ed25519|\.pgpass)\b|[\\/]\.aws[\\/]credentials\b|[\\/]\.ssh[\\/]id_)/i.test(cmd)) return '비밀값 파일(.env · 키 파일)을 읽어 내보냄';
+  if (/(\s-u\s+|\s--user[=\s]+)[^\s:$]{1,100}:[^\s$]{3,}/.test(cmd)) return '아이디:비밀번호';
+  // 예시 파일(.env.example 등)은 보통 가짜 값이라 뺀다.
+  const real = cmd.replace(/\.env\.(example|sample|template|dist)\b/gi, '.envexample');
+  if (/(<\s*[^\s|>;]{0,200}\.(env|pem|npmrc)\b|\b(cat|type|get-content)\s+[^\s|;]{0,200}\.(env|pem|npmrc)\b|@[^\s]{0,200}\.(env|pem)\b|\b(id_rsa|id_ed25519|\.pgpass)\b|[\\/]\.aws[\\/]credentials\b|[\\/]\.ssh[\\/]id_)/i.test(real)) return '비밀값 파일(.env · 키 파일)을 읽어 내보냄';
   return null;
 }
 

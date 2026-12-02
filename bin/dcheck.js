@@ -4,7 +4,7 @@
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, lstatSync } from 'node:fs';
+import { readFileSync, lstatSync, unlinkSync } from 'node:fs';
 import { color, log, exists, readJsonSafe, writeText, ensureDir } from '../core/util.js';
 import { detectStack } from '../core/detect.js';
 import { loadConfig, writeConfig, defaultConfig, unknownTracks, trackMenu, parseTrackSelection } from '../core/config.js';
@@ -18,7 +18,7 @@ import { catalogItem, TRACKS } from '../core/tracks.js';
 import { INTERVIEW_QUESTIONS, buildRightsProfileFromAnswers, writeRightsProfile, permissionsFilledFromDefault } from '../core/rights-profile.js';
 import { buildProtectionPlan, writePlan, loadPlan, planPath, checkPlanApproval } from '../core/protection-plan.js';
 import { runProtectSteps, runProtectVerify, resolveBuildDir, saveProtectState, loadProtectState } from '../protect/apply.js';
-import { restoreBackup, verifiedBackups, assertStateDirSafe, safeWrite, withinRoot } from '../core/util.js';
+import { restoreBackup, verifiedBackups, assertStateDirSafe, safeWrite, withinRoot, lexists } from '../core/util.js';
 import { verifyBuild } from '../protect/verify-static.js';
 import { compareSuspect } from '../protect/compare.js';
 import { fetchLiveProvenance } from '../protect/live.js';
@@ -913,6 +913,12 @@ function runHarnessCmd() {
     log.plain(color.dim('  이 프로젝트 안(.claude/ · AGENTS.md)에만 들어가요. 컴퓨터 전체 설정과 점검 마크는 바뀌지 않아요.'));
     return;
   }
+  // Claude Code 는 저장소 맨 위 폴더의 .claude/ 를 읽는다. 하위 폴더에서 넣으면 읽히지 않으니 먼저 알린다.
+  if (sub === 'add' && !flag('here') && !lexists(path.join(root, '.git'))) {
+    let up = path.dirname(root), top = '';
+    for (let i = 0; i < 40 && up !== path.dirname(up); i++, up = path.dirname(up)) if (lexists(path.join(up, '.git'))) { top = up; break; }
+    if (top) { outputMachineResult({ ok: false, code: 'NOT_PROJECT_ROOT', exitCode: 2, reason: `여기는 저장소의 하위 폴더예요. AI 도구는 저장소 맨 위 폴더(${safeLine(top)})의 .claude/ 를 읽으니 그 폴더에서 다시 실행하세요. 이 폴더에 넣는 것이 맞다면 --here 를 붙이세요.` }, { json }); return; }
+  }
   const picked = resolveSelection(opt('items', ''));
   if (!picked.ok) { outputMachineResult({ ok: false, code: 'INVALID_OPTION', exitCode: 2, reason: picked.reason }, { json }); return; }
   const force = flag('force'), confirm = flag('confirm-apply');
@@ -921,12 +927,15 @@ function runHarnessCmd() {
       const plan = planHarness(root, picked.ids, { version, force });
       const blocked = plan.writes.filter(w => w.action === 'blocked').map(w => w.dest).concat(plan.settingsAction === 'blocked' ? ['.claude/settings.json'] : [], plan.agentsAction === 'blocked' ? ['AGENTS.md'] : []);
       const result = confirm ? applyHarness(root, picked.ids, { version, force }) : null;
+      const wrote = !!result && result.written.length > 0;
       if (result && stateDirIsSafe()) safeWrite(root, path.join(STATE_DIR, 'harness-applied.json'), JSON.stringify({ version, items: picked.ids, at: new Date().toISOString() }, null, 2) + '\n');
       if (json) { console.log(JSON.stringify({ ok: true, command: 'harness add', applied: !!result, items: picked.ids, addedRequired: picked.added, writes: plan.writes.map(w => ({ dest: w.dest, action: w.action })), settings: plan.settingsAction, hooksHeld: plan.hooksHeld, hooksHeldRegistered: plan.hooksHeldRegistered, agentsMd: plan.agentsAction, blocked, written: result ? result.written : [] }, null, 2)); return; }
-      log.title(confirm ? 'AI 보안 하네스를 넣었어요' : 'AI 보안 하네스 넣기 계획(아직 아무것도 바꾸지 않았어요)');
+      log.title(!confirm ? 'AI 보안 하네스 넣기 계획(아직 아무것도 바꾸지 않았어요)' : wrote ? 'AI 보안 하네스를 넣었어요' : '이미 들어 있어서 바꾼 것이 없어요');
+      log.plain(color.dim(`  넣는 곳: ${safeLine(root)}`));
       if (picked.added.length) log.plain(`  함께 필요한 항목을 더했어요: ${picked.added.join(', ')}`);
       for (const w of plan.writes) log.plain(`  ${actionLabel(w.action)}: ${w.dest}`);
-      if (plan.settingsAction !== 'none') log.plain(`  ${{ create: '새로 만듦', update: '훅 등록을 더함', keep: '그대로(이미 등록됨)', blocked: '건드리지 않음', held: '등록하지 않음' }[plan.settingsAction]}: .claude/settings.json (훅 ${plan.hooks.length - plan.hooksHeld.length}개, 다른 설정은 그대로)`);
+      if (plan.settingsAction !== 'none') log.plain(`  ${{ create: '새로 만듦', update: '훅 등록을 더함', keep: '그대로(이미 등록됨)', blocked: '건드리지 않음', held: '등록하지 않음' }[plan.settingsAction]}: .claude/settings.json (훅 ${plan.hooks.length - plan.hooksHeld.length}개. 다른 설정 내용은 그대로이고 줄 모양만 다시 정리될 수 있어요)`);
+      if (plan.settingsAction === 'blocked') log.warn('  .claude/settings.json 을 읽을 수 없어 지킴이(훅)를 등록하지 못했어요. 이 상태로는 지킴이가 돌지 않아요. 그 파일을 고친 뒤 다시 실행하세요.');
       const heldNew = plan.hooksHeld.filter(f => !plan.hooksHeldRegistered.includes(f));
       if (heldNew.length) log.warn(`  훅으로 등록하지 않은 파일: ${heldNew.join(', ')} (도름스체크가 넣은 내용과 달라요. 내용을 확인한 뒤 --force 로 덮어 넣을 수 있어요)`);
       if (plan.hooksHeldRegistered.length) log.warn(`  이미 훅으로 걸려 있는데 내용이 도름스체크 것과 다른 파일: ${plan.hooksHeldRegistered.join(', ')} (직접 고친 것이 아니라면 내용을 확인하세요. --force 로 원래 내용으로 되돌릴 수 있어요)`);
@@ -939,10 +948,12 @@ function runHarnessCmd() {
     const plan = planRemove(root, picked.ids.filter(id => opt('items', '') === 'all' || opt('items', '') === 'recommended' || opt('items', '').split(',').map(s => s.trim()).includes(id)), { version, force });
     if (plan.dependents.length) { outputMachineResult({ ok: false, code: 'HARNESS_DEPENDENT', exitCode: 2, reason: `다른 항목이 기대고 있어요(${plan.dependents.join(', ')}). 그 항목도 함께 골라 주세요.` }, { json }); return; }
     const result = confirm ? removeHarness(root, plan.ids, { version, force }) : null;
+    if (result && stateDirIsSafe() && harnessState(root, version).every(i => i.state === 'off')) { try { unlinkSync(path.join(STATE_DIR, 'harness-applied.json')); } catch { /* 없음 */ } }
     if (json) { console.log(JSON.stringify({ ok: true, command: 'harness remove', applied: !!result, items: plan.ids, deletes: plan.deletes.map(d => ({ dest: d.dest, action: d.action })), settings: plan.settingsAction, removed: result ? result.removed : [] }, null, 2)); return; }
     log.title(confirm ? 'AI 보안 하네스를 뺐어요' : 'AI 보안 하네스 빼기 계획(아직 아무것도 바꾸지 않았어요)');
     for (const d of plan.deletes) log.plain(`  ${actionLabel(d.action)}: ${d.dest}`);
     if (plan.settingsAction === 'update') log.plain('  훅 등록 지움: .claude/settings.json (다른 설정은 그대로)');
+    log.plain('  구역 갱신: AGENTS.md ("보안 하네스" 구역만, 남은 항목이 없으면 구역을 지워요)');
     if (!confirm) log.plain(color.dim(plan.changes ? '  이대로 빼려면 같은 명령 끝에 --confirm-apply 를 붙이세요.' : '  뺄 것이 없어요.'));
   } catch (error) {
     outputMachineResult({ ok: false, code: 'HARNESS_FAILED', exitCode: 2, reason: safeLine(error?.message || error) }, { json });
