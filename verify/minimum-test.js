@@ -336,7 +336,7 @@ const fsDoc = (fields) => ({ name: 'projects/demo/databases/(default)/documents/
 }
 check('long hostile input finishes quickly', () => {
   const startedAt = Date.now();
-  for (const text of ['postgres://' + 'a:'.repeat(200000), 'gsk_'.repeat(200000), '-----BEGIN PRIVATE KEY-----' + '\\n'.repeat(400000), '<link '.repeat(100000) + '>', 'hf_' + 'A1b'.repeat(300000)]) {
+  for (const text of ['postgres://' + 'a:'.repeat(200000), 'redis://'.repeat(400000), ('redis://' + 'u'.repeat(60) + ':' + 'p'.repeat(120) + ' ').repeat(20000), 'gsk_'.repeat(200000), '-----BEGIN PRIVATE KEY-----' + '\\n'.repeat(400000), '<link '.repeat(100000) + '>', 'hf_' + 'A1b'.repeat(300000)]) {
     classifySensitiveExposure(text);
     scriptUrls(text, new URL(app));
   }

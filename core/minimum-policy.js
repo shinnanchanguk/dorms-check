@@ -54,7 +54,8 @@ function randomLooking(value) {
 }
 
 // A database address that carries a real-looking password for a real-looking host.
-const DB_URL = /\b(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|mariadb|rediss?):\/\/([^\s:@\/"'`<>{}\[\]$%]{1,64}):([^\s@\/"'`<>{}\[\]$%]{8,128})@([A-Za-z0-9.-]{4,253})/g;
+const DB_SCHEME = /\b(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|mariadb|rediss?):\/\//g;
+const DB_URL_AT = /^(?:postgres(?:ql)?|mongodb(?:\+srv)?|mysql|mariadb|rediss?):\/\/([^\s:@\/"'`<>{}\[\]$%]{1,64}):([^\s@\/"'`<>{}\[\]$%]{8,128})@([A-Za-z0-9.-]{4,253})/;
 function realDatabaseUrl(user, password, host) {
   const h = host.toLowerCase();
   if (!h.includes('.') || /(?:^|\.)(?:localhost|example\.(?:com|net|org)|test|invalid|local)$/.test(h) || /^(?:127\.|0\.0\.0\.0|192\.168\.|10\.)/.test(h)) return false;
@@ -98,10 +99,13 @@ export function classifySensitiveExposure(body, { path = '' } = {}) {
   if (containsPrivateKey(text)) {
     return { confirmed: true, kind: 'private-key' };
   }
-  let dbUrlsSeen = 0;
-  for (const match of text.matchAll(DB_URL)) {
-    if (realDatabaseUrl(match[1], match[2], match[3])) return { confirmed: true, kind: 'database-credential' };
-    if (++dbUrlsSeen >= 200) break;
+  // Try the full pattern only at scheme positions, and only a bounded number of them, so a page stuffed with
+  // scheme-like text costs a fixed amount of work.
+  let dbUrlTries = 0;
+  for (const scheme of text.matchAll(DB_SCHEME)) {
+    if (++dbUrlTries > 300) break;
+    const match = DB_URL_AT.exec(text.slice(scheme.index, scheme.index + 520));
+    if (match && realDatabaseUrl(match[1], match[2], match[3])) return { confirmed: true, kind: 'database-credential' };
   }
   const awsSecret = /(?:AWS_SECRET_ACCESS_KEY|aws_secret_access_key)["']?\s*[:=]\s*["']?([A-Za-z0-9+/]{40})/.exec(text);
   if (/\bAKIA[0-9A-Z]{16}\b/.test(text) && awsSecret && plausibleSecret(awsSecret[1])) {
