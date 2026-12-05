@@ -15,7 +15,7 @@ v0.6.0 부터는 만들기 전부터 올린 뒤까지 다섯 단계로 돕습니
 | 학교에서 쓰기 | 학교 운영 보안 절차, 에듀집·학운위 서류 | `ops` · `edzip` |
 | 올린 뒤 | 복제 의심 대조, 증거팩 | `protect compare` · `submit` |
 
-무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
+무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
 
 v0.8.0 에서 더해진 것:
 
@@ -40,14 +40,14 @@ v0.7.0 에서 더해진 것:
 
 ## 시작하기
 
-Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.8.2` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
+Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.8.3` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz scan --url "https://my-app.example"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz scan --url "https://my-app.example"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz report
 ~~~
 
 AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사용하세요. 배포 전에는 `scan --code-only`로 코드를 살펴볼 수 있습니다. 이 경우 공개 주소 검사는 미확인입니다.
@@ -95,8 +95,8 @@ AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사�
 - **지킴이 세 가지(Claude Code)**: 점검을 빼먹으면 알려 주기, 비밀값이 바깥으로 나가는 명령 막기, 되돌리기 어려운 명령 앞에 안전장치.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz harness
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.2.tar.gz harness add --items recommended
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz harness
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.3.tar.gz harness add --items recommended
 ~~~
 
 두 번째 명령은 계획만 보여 줘요. 끝에 `--confirm-apply` 를 붙여야 들어가요. 이 프로젝트 안(`.claude/` · `AGENTS.md` 의 표식 구역)에만 들어가고 컴퓨터 전체 설정은 바뀌지 않아요. 직접 고친 파일은 덮거나 지우지 않고, `harness remove` 로 언제든 뺄 수 있어요. Claude Code 가 아닌 도구는 `AGENTS.md` 구역을 읽고 같은 약속을 따라요(지킴이는 Claude Code 에서만 저절로 돌아요). 하네스는 만든 뒤의 점검을 대신하지 않아요.
