@@ -23,7 +23,7 @@ export const HARNESS_ITEMS = [
     title: '맥락 없는 보안 점검 봇',
     what: '코드를 방금 만든 대화를 전혀 모르는 새 에이전트가, 바뀐 파일 목록만 받아 보안만 검토해요. 기계 검사로 먼저 훑고, 유형별 점검표를 빠짐없이 본 뒤, 확인한 위험 · 미확인 · 권고로 나눠 보고해요.',
     why: '만든 쪽이 자기 코드를 검토하면 같은 눈으로 봐요. "여기는 안전해요"라는 설명을 들은 검토자도 마찬가지예요. 그래서 아무 설명 없이 처음 보는 눈으로 읽게 해요.',
-    side: '에이전트를 한 번 더 돌리니 AI 사용량이 그만큼 늘어요. 다른 검증과 나란히 돌아서 기다리는 시간은 거의 늘지 않아요.',
+    side: '에이전트를 한 번 더 돌리니 AI 사용량이 그만큼 늘어요. 다만 봇은 지금 대화의 설명서(CLAUDE.md · 규칙)를 물려받지 않고 떠서(omitClaudeMd) 한 번 띄우는 양이 작아요. 다른 검증과 나란히 돌아서 기다리는 시간은 거의 늘지 않아요.',
     files: [
       { src: 'agents/dcheck-security-bot.md', dest: '.claude/agents/dcheck-security-bot.md' },
       { src: 'dcheck/security-checklist.md', dest: '.claude/dcheck/security-checklist.md' },
@@ -48,6 +48,15 @@ export const HARNESS_ITEMS = [
     side: '평소 점검보다 AI 사용량과 시간이 여러 배 들어요. 요청할 때만 돌아요.',
     files: [{ src: 'skills/dcheck-security-deep-review/SKILL.md', dest: '.claude/skills/dcheck-security-deep-review/SKILL.md' }],
     agents: '"제대로 · 정밀하게 보안 검토"를 요청받으면 `.claude/skills/dcheck-security-deep-review/SKILL.md` 를 따른다.',
+  },
+  {
+    id: 'audit-workers', group: 'review', recommended: false, requires: [],
+    title: '가벼운 감사 일꾼(dcheck audit 용)',
+    what: '`dcheck audit` 로 전체를 깊게 볼 때, 찾기 · 비평 · 반박 검증을 맡는 에이전트를 지금 대화의 설명서를 물려받지 않는 읽기 전용 일꾼으로 띄워요. 일꾼은 받은 지시문과 저장소만 보고 결과를 파일로 남겨요.',
+    why: '감사는 일꾼을 여러 번 새로 띄워요. 일꾼마다 대화의 설명서를 통째로 물려받으면 같은 글을 일꾼 수만큼 다시 싣고, 만든 쪽의 생각에도 물들어요.',
+    side: 'Claude Code 의 하위 에이전트에서 동작해요. 다른 도구는 지금처럼 새 대화로 한 단위씩 처리해요.',
+    files: [{ src: 'agents/dcheck-audit-worker.md', dest: '.claude/agents/dcheck-audit-worker.md' }],
+    agents: '`dcheck audit` 의 찾기 · 범위 비평 · 반박 검증 · 최종 확인은 `.claude/agents/dcheck-audit-worker.md` 일꾼으로 한 단위씩 띄운다(지금 대화를 물려받는 복제 방식은 쓰지 않는다).',
   },
   {
     id: 'secrets', group: 'rule', recommended: true, requires: [],

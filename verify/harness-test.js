@@ -43,6 +43,8 @@ console.log('\n[하네스] 목록');
   ok('사용자 문구에 긴 줄표 없음', !/—/.test(all));
   ok('운영자 컴퓨터 경로 · 내부 이름이 실리지 않음', !/\/Users\/|~\/\.claude|분리수거|shinchang/.test(all));
   ok('보안 봇은 맥락 없이 일한다고 적혀 있음', /맥락/.test(templateText('agents/dcheck-security-bot.md', V)) && /바뀐 파일 목록/.test(templateText('rules/dcheck-security-always.md', V)));
+  ok('점검 봇은 대화의 설명서를 물려받지 않음(omitClaudeMd)', /^---\n[\s\S]*?\nomitClaudeMd: true\n[\s\S]*?---/.test(templateText('agents/dcheck-security-bot.md', V)));
+  ok('감사 일꾼은 omitClaudeMd 이고 고치는 도구가 없음', /\nomitClaudeMd: true\n/.test(templateText('agents/dcheck-audit-worker.md', V)) && !/^tools:.*\b(Edit|MultiEdit|NotebookEdit)\b/m.test(templateText('agents/dcheck-audit-worker.md', V)));
   ok('판 번호 자리표시가 채워짐', !templateText('agents/dcheck-security-bot.md', V).includes('__DCHECK_VERSION__') && templateText('dcheck/security-scan.mjs', V).includes('v9.9.9.tar.gz'));
   const f = loadFeatures().features.find(x => x.id === 'ai-harness');
   ok('기능 메뉴에 만드는 중 단계로 올라 있음', f && f.stage === 'building' && f.prompt.includes('ai/prompts/harness.md'));
