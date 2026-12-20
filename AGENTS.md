@@ -8,7 +8,7 @@ Claude·Codex·Gemini·Cursor 등에서 같은 점검 흐름을 사용합니다.
 
 ## 기본 흐름
 
-1. 사용자가 운영하는 앱 폴더에서 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz detect`로 프로젝트 구성을 확인합니다.
+1. 사용자가 운영하는 앱 폴더에서 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz detect`로 프로젝트 구성을 확인합니다.
 2. `init --name "<앱>" --url "<공개 주소>" --track security --confirm-ownership`으로 점검 설정을 만듭니다. 기존 설정은 임의로 덮어쓰지 않습니다.
 3. `scan --url "<공개 주소>"`를 실행하고 `status`와 `report`로 결과를 읽습니다. 위 `npx` 명령 뒤에 각 명령을 붙여 같은 버전을 사용하세요.
 4. 확인한 문제, 개선 권고, 미확인을 구분해 설명합니다. 사용자가 요청한 코드 보완이나 추가 근거가 있을 때 재검사합니다. 모든 항목을 통과시키는 반복 작업을 요구하지 않습니다.
@@ -31,6 +31,8 @@ Claude·Codex·Gemini·Cursor 등에서 같은 점검 흐름을 사용합니다.
 ## 선택 기능
 
 앱을 만들기 전이거나 설계를 물으면 [ai/prompts/design.md](./ai/prompts/design.md)를 읽고 `design` 으로 진행합니다. 결정은 `design decide` 로 기록하고 `.dorms-check/DESIGN.md` 의 "만들면서 지킬 것"을 이후 구현에서 지킵니다.
+
+학교 도면 · 학생 기록 · AI · 교과서 · 학생 작품처럼 법이 걸리는지 물으면 `dcheck legal` 로 코드로는 알 수 없는 물음(운영 주체 · 공개 범위 · 교과서 · 학생 작품 · 만 14세 미만 · 학교 자료)을 하나씩 묻고, 답에 맞는 할 일과 근거 조문을 알려 줍니다. `scan` 결과의 법령 흔적 항목은 성격 꼬리표(법으로 금지 · 조건을 갖추면 가능 · 학교가 정함 · 기관 규칙 · 권고)를 그대로 전해 "무조건 안 된다"로 말하지 않습니다. 수익 · 요금제 · 교사 복무(겸직 · 외부강의)는 다루지 않습니다.
 
 요금·서버 사용량을 물으면 [ai/prompts/cost.md](./ai/prompts/cost.md)를 읽고 `cost guide` 로 앱 상황을 물어 중요도순으로 진행합니다. 돈을 쓰기 전 순서는 설계로 줄이기 → 무료 다른 길 → 요금제는 마지막이며, 유료 요금제를 먼저 권하지 않습니다. 고칠지는 선생님이 정하고, `cost guard` 로 비용 한도·알림 켜는 곳을 알려 줍니다. 자격 값은 받지 않습니다.
 

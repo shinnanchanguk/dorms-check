@@ -26,7 +26,7 @@ export const EDZIP_OFFICIAL_SOURCES = [
     kind: 'law',
     title: `개인정보 보호법 제${articleLabel}`,
     url: `https://www.law.go.kr/법령/개인정보보호법/제${articleLabel}`,
-    effective: '2025-10-02',
+    effective: '2026-09-11',
     summary: label,
   }); }),
   {

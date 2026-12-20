@@ -45,7 +45,7 @@ export const GUIDE_ITEMS = [
     id: 'guide.ai-spend', title: 'AI 요금 한도와 한 사람당 하루 호출 수',
     why: 'AI 는 부를 때마다 돈이 나가요. 학생 30명이 버튼을 연타하거나 같은 글을 반복해 보내면 하루 만에 한 달 요금이 나갈 수 있어요. 회사 화면에서 한 달 한도를 정하고, 앱 안에서 한 사람당 하루 호출 수를 정해요.',
     score: c => (c.ai === 'teacher' ? (huge(c.scale) ? 95 : big(c.scale) ? 90 : 80) : c.ai === 'user' ? 35 : c.aiVendors.length ? 70 : 0),
-    free: ['Gemini API 는 무료 등급이 있어요(하루 요청 수 한도, 넘으면 다음 날 다시 돼요). 수업에서 가볍게 쓰는 기능이면 먼저 이걸로 해 봐요.', '쓰는 사람이 자기 열쇠를 넣게 하거나, 자주 나오는 질문의 답을 미리 만들어 두면 AI 를 덜 불러요.'],
+    free: ['Gemini API 는 무료 등급이 있어요(하루 요청 수 한도, 넘으면 다음 날 다시 돼요). 학생 정보가 들어가지 않는 기능(예: 교사가 쓰는 수업 자료 초안)이면 먼저 이걸로 해 봐요. 무료 등급은 입력을 서비스 개선에 쓸 수 있다고 약관에 적혀 있어서, 학생 이름·글·성적이 들어가는 기능에는 입력을 학습에 쓰지 않는 유료 등급을 써요.', '쓰는 사람이 자기 열쇠를 넣게 하거나, 자주 나오는 질문의 답을 미리 만들어 두면 AI 를 덜 불러요.'],
     paid: '반 전체가 매일 쓰는 AI 기능이라 무료 한도로는 수업이 끊길 때만 유료를 써요. 그때도 한 달 한도를 먼저 정하고, 학교 예산이면 결재부터 받아요.',
     steps: [
       { open: 'https://platform.openai.com/settings/organization/limits', label: 'OpenAI 한도 화면', button: 'Spend 칸의 Edit spend limit → 한 달 금액(Monthly spend limit) 넣기 → Enforce a hard limit 을 켜고 Save. 이걸 켜지 않으면 알림만 오고 호출은 계속돼요', vendor: 'openai' },

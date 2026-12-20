@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // dorms-check CLI, 교사의 AI(코치)가 부르는 오케스트레이터.
 // 이 도구는 앱을 고치지도, 인증을 발급하지도 않는다. 평가·안내·증빙만.
+import { LEGAL_QUESTIONS, LEGAL_NOTES } from '../catalog/school-legal.js';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -75,6 +76,7 @@ function help() {
   log.plain('  만드는 중');
   log.plain('  dcheck cost guide [--scale ..] [--ai ..] [--login ..] [--event ..]   사용량 길잡이: 이 앱에서 먼저 볼 것부터(설계 → 무료 → 요금제)');
   log.plain('  dcheck cost open <항목> [--step <번호>]       길잡이 단계의 화면(설정 · 한도 페이지)을 브라우저로 열기');
+  log.plain('  dcheck legal [--json]                      코드로는 알 수 없는 법률 물음(운영 주체 · 공개 범위 · 교과서 · 학생 작품 · 만 14세 미만 · 학교 자료)');
   log.plain('  dcheck cost                                서버 사용량: 요금을 헛쓰는 코드 무늬 찾기');
   log.plain('  dcheck cost estimate --users <명> [--interval <초>]   한 달 요청 어림셈');
   log.plain('  dcheck cost guard                          비용 한도·알림 켜는 곳(Vercel·Supabase·Cloudflare·Netlify)');
@@ -1011,6 +1013,29 @@ function runDesignCmd() {
   log.plain(color.dim('  이 안내는 점검 마크 조건이 아니고 앱 소스를 바꾸지 않아요.'));
 }
 
+// 코드만 봐서는 알 수 없는 법률 물음과 자주 헷갈리는 설명. 답을 받거나 저장하지 않는다.
+function runLegalCmd() {
+  if (flag('json')) { console.log(JSON.stringify({ ok: true, command: 'legal', questions: LEGAL_QUESTIONS, notes: LEGAL_NOTES }, null, 2)); return; }
+  log.title('코드로는 알 수 없는 법률 물음');
+  log.plain('  답에 따라 할 일이 달라져요. 금지보다 "이렇게 하면 된다"를 먼저 적었어요.');
+  for (const q of LEGAL_QUESTIONS) {
+    log.plain('');
+    log.plain(`  ${q.ask}`);
+    log.plain(color.dim(`    왜 묻나요: ${q.why}`));
+    for (const a of q.answers) log.plain(`    - ${a.when}: ${a.then}`);
+    log.plain(color.dim(`    근거: ${q.basis}`));
+  }
+  log.title('자주 헷갈리는 것');
+  for (const n of LEGAL_NOTES) {
+    log.plain('');
+    log.plain(`  ${n.title}`);
+    log.plain(`    ${n.body}`);
+    log.plain(color.dim(`    근거: ${n.basis}`));
+  }
+  log.plain('');
+  log.plain(color.dim('  코드에서 찾을 수 있는 법령 흔적(학교 도면 · 학생 기록 · AI 알림 등)은 dcheck scan 결과의 보안 축에 성격 꼬리표와 함께 나와요.'));
+}
+
 function runCostCmd() {
   const sub = args[0] && !args[0].startsWith('--') ? args[0] : 'scan';
   const json = flag('json');
@@ -1272,6 +1297,7 @@ async function main() {
     case 'ops': await runOpsCmd(); break;
     case 'design': runDesignCmd(); break;
     case 'cost': runCostCmd(); break;
+    case 'legal': runLegalCmd(); break;
     case 'menu': await runMenu(); break;
     case 'harness': runHarnessCmd(); break;
     case 'hooks': runHooksCmd(); break;

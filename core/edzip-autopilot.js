@@ -21,7 +21,8 @@ const DOCUMENT_ATTRIBUTION = 'Team DoRm · 교사 홍창욱 제작 · https://do
 
 export const EDZIP_PREPARE_QUESTIONS = [
   { id: 'studentData', ask: '학생의 이름·답안·작성물·학습 기록 등을 처리하나요?', values: ['yes', 'no', 'unknown'] },
-  { id: 'curriculumContent', ask: '교과 성취기준에 맞춰 제작한 학습 콘텐츠가 앱 안에 포함되나요?', values: ['yes', 'no', 'unknown'] },
+  { id: 'curriculumContent', ask: '만들 때부터 교과 성취기준에 맞춘 학습 콘텐츠를 앱 안에 넣어 두었나요? (수업 중에 교사가 앱 기능으로 직접 만드는 자료는 해당하지 않아요)', values: ['yes', 'no', 'unknown'] },
+  { id: 'regularClass', ask: '정규 교과 수업 시간에 학생이 직접 쓰나요? (교사 수업 준비·업무 처리, 방과후·학교 홈페이지 용도면 아니요)', values: ['yes', 'no', 'unknown'], optional: true },
   { id: 'externalTransfer', ask: '이용자·학생 정보가 호스팅·데이터베이스·외부 AI 등 학교 밖 서비스로 나가나요?', values: ['yes', 'no', 'unknown'] },
   { id: 'childDirectUse', ask: '만 14세 미만 학생이 직접 가입하거나 이용하나요?', values: ['yes', 'no', 'unknown'] },
   { id: 'publicPrivacyUrl', ask: '외부에서 바로 열 수 있는 개인정보처리방침 주소가 있나요?', values: ['yes', 'no', 'unknown'] },
@@ -111,21 +112,24 @@ export function writeEdzipPlan(root, plan) {
   return p;
 }
 
-function validateAnswers(raw) {
+export function validateAnswers(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('--answers <JSON> 파일이 필요합니다.');
   for (const key of Object.keys(raw)) {
     if (PII_ANSWER_KEYS.has(key.toLowerCase())) throw new Error(`개인정보 항목은 받지 않습니다: ${key}`);
   }
   const answers = {};
   for (const q of EDZIP_PREPARE_QUESTIONS) {
-    const value = raw[q.id];
+    const value = raw[q.id] === undefined && q.optional ? 'unknown' : raw[q.id];
     if (!q.values.includes(value)) throw new Error(`${q.id}는 ${q.values.join('|')} 중 하나여야 합니다.`);
     answers[q.id] = value;
   }
   return answers;
 }
 
-function scopeAssessment(answers) {
+export function scopeAssessment(answers) {
+  // 학습지원 소프트웨어 선정 기준 안내(교육부, 2025-12-30): 정규 교과 수업에서 학생이 쓰는 경우가 대상이다.
+  // 교사 수업 준비·업무용, 방과후, 학교 홈페이지는 학운위 심의 대상이 아니다. 답이 없으면 예전처럼 판정한다.
+  if (answers.regularClass === 'no') return { status: 'out-of-scope', reason: '정규 교과 수업에서 학생이 직접 쓰지 않는다고 답했습니다. 교사 수업 준비·업무용, 방과후, 학교 홈페이지 용도는 학운위 심의 대상이 아닙니다(개인정보 보호법 의무는 그대로입니다).' };
   if (answers.studentData === 'yes' || answers.curriculumContent === 'yes') return { status: 'applicable', reason: '학생 정보 처리 또는 교과 학습 콘텐츠 요건에 해당합니다.' };
   if (answers.studentData === 'no' && answers.curriculumContent === 'no') return { status: 'out-of-scope', reason: '두 적용 요건에 모두 해당하지 않는다고 답했습니다.' };
   return { status: 'needs-review', reason: '적용 요건에 확인 전 답변이 있어 학교·교육청 확인이 필요합니다.' };
@@ -248,7 +252,7 @@ ${app}은 ${plan.app.stack} 기반 소프트웨어입니다. 작성자는 이용
 
 ## 제6조(업무위탁과 국외 이전)
 
-${external ? `탐지된 후보는 ${services.join(', ') || '없음'}입니다. 각 서비스의 정확한 법인명·업무·전송 항목·국가·보유 기간·거부 방법을 공식 문서로 확인해 입력하세요.` : '개인정보를 외부에 위탁하거나 국외로 이전하지 않는다고 답했습니다. 실제 코드·호스팅 설정과 다르면 수정하세요.'}
+${external ? `탐지된 후보는 ${services.join(', ') || '없음'}입니다. 각 서비스의 공식 문서로 확인해 법이 정한 다섯 가지를 모두 입력하세요(개인정보 보호법 제28조의8 제2항): 이전받는 자의 법인명과 연락처, 이전되는 항목, 국가·시기·방법, 이용 목적과 보유 기간, 거부하는 방법·절차와 거부의 효과.` : '개인정보를 외부에 위탁하거나 국외로 이전하지 않는다고 답했습니다. 실제 코드·호스팅 설정과 다르면 수정하세요.'}
 
 ## 제7조(정보주체의 권리와 행사 방법)
 

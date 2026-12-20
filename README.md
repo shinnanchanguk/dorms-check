@@ -27,14 +27,14 @@ Council document readiness and official EDZIP verification have separate outcome
 
 ## Start
 
-Use Node.js 18 or newer. These examples pin the `v0.8.4` GitHub release. If your organization reviewed a particular commit, keep using that commit instead.
+Use Node.js 18 or newer. These examples pin the `v0.9.0` GitHub release. If your organization reviewed a particular commit, keep using that commit instead.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz init --name "My App" --url "https://my-app.example" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz scan --url "https://my-app.example"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz init --name "My App" --url "https://my-app.example" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz scan --url "https://my-app.example"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz report
 ~~~
 
 See [USE-WITH-AI.md](./USE-WITH-AI.md) for an assistant prompt. Before deployment, `scan --code-only` inspects local code and leaves public-response checks unknown.
@@ -49,6 +49,7 @@ Do not repeat work until every item passes. Re-scan after fixing a verified issu
 
 - `security` is the default: public responses, HTTPS, exposed secrets, public data access, and local code.
   For Supabase apps it also reads migrations and config to flag items from the Korean school privacy self-check (password policy, plaintext resident-number or password columns, rules that let anonymous users update or delete, upload size/type limits) as recommendations. Items code cannot prove, such as MFA, idle logout and access-log retention, are shown as reference signals only. `dcheck ops` goes further: for each school operations step (login lockout, admin and console MFA, idle logout, DB IP allow-list and SSL enforcement, access and permission logs, download reasons, stale accounts and keys, minimal API responses, retention and deletion, rate limits, backups, incident contacts, internal management plan) it writes the current state, the basis in the self-check sheets, side effects and a question to `.dorms-check/OPS.md`, records the teacher's choice with `dcheck ops decide`, and drafts the school self-check table in `.dorms-check/SCHOOL-SELFCHECK.md`. Nothing is forced and it does not affect the mark. Supabase project settings are read (GET only) only with `--supabase-config` and a `SUPABASE_ACCESS_TOKEN` the teacher provides.
+  It also looks for 17 legal signals around school materials, student data, AI and third-party content (school floor plans, internal IPs and Wi-Fi passwords, confidential documents, NEIS API keys, school-violence records, student records, sensitive fields, geolocation, AI disclosure, student data sent to external AI, AI grading, report and hide on boards, analytics notice, font and media credits, basic accessibility, answer keys in client code, real contacts in seed data). All are advisory, never block the mark, and each result carries its nature: banned by law, allowed with conditions, decided by the school, agency rule, or advice. `dcheck legal` lists the questions code cannot answer (who operates the app, who can open it, textbooks, student work, under-14 users, school files) with what to do for each answer and the legal basis.
 - `edzip` prepares submission documents and, after official approval, school documents. Read [the document workflow](./skills/edzip-autopilot/SKILL.md). `edzip prepare --apply` requires the approved plan hash and `--confirm-apply`; `edzip council` requires the official URL and confirmation.
 - `protection` prepares a rights profile and a change plan. Applying the plan requires its approved hash and `--confirm-apply`, with a backup and a restore command.
 

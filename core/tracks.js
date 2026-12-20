@@ -5,7 +5,7 @@
 //   initNotes/submitNotes(CLI 안내), alwaysInPayload(v1 호환: 미실행이어도 payload.tracks 에 null 로 유지) }
 // 새 트랙은 카탈로그 파일을 만들고 여기 TRACKS 에 정의 하나를 추가하면
 // catalog/score/report/payload/session/CLI 가 전부 레지스트리 경유로 따라온다.
-import { SECURITY_ITEMS } from '../catalog/security.js';
+import { SECURITY_ITEMS, NATURE_LABELS } from '../catalog/security.js';
 import { EDZIP_ITEMS, EDZIP_CASE_QUESTIONS } from '../catalog/edzip.js';
 import { PROTECTION_ITEMS } from '../catalog/protection.js';
 import { runProtectionScan, pendingProtectionSeeds } from '../checks/protection/index.js';
@@ -36,6 +36,12 @@ export const SEVERITY_RANK = { critical: 5, high: 4, medium: 3, low: 2, info: 1 
 
 function fill(text, stack) {
   return (text || '').replaceAll('{stack}', stack || '내');
+}
+
+// 성격 꼬리표(법으로 금지 · 조건을 갖추면 가능 · 학교가 정함 · 기관 규칙 · 권고). 꼬리표가 있는 항목만 붙인다.
+export function natureTag(id) {
+  const n = catalogItem(id)?.nature;
+  return n && NATURE_LABELS[n] ? ` (${NATURE_LABELS[n]})` : '';
 }
 
 function evidenceLine(r) {
@@ -90,7 +96,7 @@ const securityTrack = {
       const group = result.items.filter(item => statuses.includes(item.status));
       if (!group.length) continue;
       lines.push(`### ${title}`, '');
-      for (const item of group) lines.push(`- ${catalogItem(item.id)?.title || '공개 화면'}: ${item.observed || evidenceLine(item)}`);
+      for (const item of group) lines.push(`- ${catalogItem(item.id)?.title || '공개 화면'}${natureTag(item.id)}: ${item.observed || evidenceLine(item)}`);
       lines.push('');
     }
     return lines;
@@ -100,7 +106,7 @@ const securityTrack = {
     log.title(`보안 최소 점검: ${labels[result.outcome]}`);
     log.plain(`  확인 ${result.coverage.checked}건 · 미확인 ${result.coverage.unverified}건 · 해당 없음 ${result.coverage.notApplicable}건`);
     for (const item of result.items.filter(item => item.status !== 'pass' && item.status !== 'na')) {
-      log.plain(`  [${item.status === 'fail' ? '위험 확인' : item.status === 'unknown' ? '미확인' : '권고'}] ${catalogItem(item.id)?.title || '공개 화면'}: ${item.observed}`);
+      log.plain(`  [${item.status === 'fail' ? '위험 확인' : item.status === 'unknown' ? '미확인' : '권고'}] ${catalogItem(item.id)?.title || '공개 화면'}${natureTag(item.id)}: ${item.observed}`);
     }
   },
   payloadSection({ result, config }) {

@@ -15,7 +15,7 @@ v0.6.0 부터는 만들기 전부터 올린 뒤까지 다섯 단계로 돕습니
 | 학교에서 쓰기 | 학교 운영 보안 절차, 에듀집·학운위 서류 | `ops` · `edzip` |
 | 올린 뒤 | 복제 의심 대조, 증거팩 | `protect compare` · `submit` |
 
-무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
+무엇부터 할지 모르겠으면 `npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz menu serve` 로 기능 버튼 화면을 여세요. 내 컴퓨터(127.0.0.1)에서만 열리고, '지금 하기'를 누르면 `menu wait` 로 기다리던 AI 세션이 그 기능을 바로 시작해요.
 
 v0.8.0 에서 더해진 것:
 
@@ -40,14 +40,14 @@ v0.7.0 에서 더해진 것:
 
 ## 시작하기
 
-Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.8.4` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
+Node.js 18 이상이 필요합니다. 아래 명령은 GitHub의 `v0.9.0` 릴리스를 받아 실행하는 예시입니다. 조직이나 교육 자료에서 검토한 커밋을 지정했다면 같은 커밋을 계속 사용하세요.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz detect
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz scan --url "https://my-app.example"
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz status
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz report
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz detect
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz init --name "내 앱" --url "https://my-app.example" --track security --confirm-ownership
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz scan --url "https://my-app.example"
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz status
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz report
 ~~~
 
 AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사용하세요. 배포 전에는 `scan --code-only`로 코드를 살펴볼 수 있습니다. 이 경우 공개 주소 검사는 미확인입니다.
@@ -70,6 +70,8 @@ AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사�
 
 - `security`: 공개 응답, HTTPS, 노출된 비밀정보, 공개 데이터 접근, 로컬 코드를 점검합니다.
   Supabase 앱은 학교 개인정보 자체점검표 항목(비밀번호 기준, 주민번호·비밀번호 평문 저장, 로그인 없이 수정·삭제가 열린 DB 규칙, 업로드 용량·형식 제한)도 마이그레이션과 설정 파일로 살펴 권고로 알려줍니다. 2단계 인증·자동 로그아웃·접속기록 보관처럼 코드로 확정할 수 없는 항목은 흔적만 참고로 보여줍니다.
+
+  학교 자료 · 학생 정보 · AI · 남의 콘텐츠에 관한 법령 흔적 17가지도 함께 봅니다(학교 도면 · 학교 안 주소 · 대외비 문서 · 나이스 열쇠 · 학교폭력 기록 · 학교생활기록부 · 민감정보 · 위치 · AI 사용 알림 · 외부 AI 로 보내는 학생 정보 · AI 채점 · 게시판 신고 · 분석 도구 안내 · 글꼴·음원 출처 · 접근성 기본 · 화면 코드의 시험 정답 · 예시 데이터의 실제 연락처). 전부 권고라 마크를 막지 않고, 결과마다 성격(법으로 금지 · 조건을 갖추면 가능 · 학교가 정함 · 기관 규칙 · 권고)을 함께 붙여 "무조건 안 된다"인지 "이렇게 하면 된다"인지 알 수 있게 했습니다. 운영 주체 · 공개 범위 · 교과서 · 학생 작품 · 만 14세 미만 · 학교 자료처럼 코드로 알 수 없는 물음은 `dcheck legal` 이 답에 따른 할 일과 근거 조문을 보여 줍니다.
 
   더 까다로운 운영 절차(로그인 실패 잠금, 관리자·대시보드 계정 2단계 인증, 자동 로그아웃, DB 직접 접속 IP 제한·SSL 강제, 접속기록·권한 이력 보관, 내려받기 사유, 오래 안 쓴 계정·키 정리, 요청 횟수 제한, 화면에 필요한 칸만 응답, 졸업·탈퇴 정보 파기, 백업, 사고 대응, 내부관리계획)는 `dcheck ops`로 따로 봅니다. 항목마다 지금 상태·근거(점검표 번호·고시 조문)·켜면 생기는 일·선생님께 드리는 질문을 `.dorms-check/OPS.md`에 정리하고, 선생님이 `dcheck ops decide`로 하기·안 하기(사유)·나중을 고르면 학교 서류(붙임2·붙임3) 대응표 초안 `.dorms-check/SCHOOL-SELFCHECK.md`에 반영합니다. 강제 항목이 아니고 점검 마크와 무관합니다. Supabase 운영 설정은 선생님이 `SUPABASE_ACCESS_TOKEN`을 넣고 `--supabase-config`를 붙였을 때만 읽기 요청으로 확인합니다. AI 진행 순서는 [ai/prompts/school-ops.md](./ai/prompts/school-ops.md)에 있습니다.
 - `edzip`: 제출 서류를 준비합니다. `edzip prepare`의 계획과 질문을 확인한 뒤 승인한 계획 해시와 `--confirm-apply`로 HWPX·PDF·Markdown 서류를 만듭니다. 에듀집 확인 완료 뒤에는 `edzip council`로 내부 기안문과 학운위 안건문을 만듭니다. [서류 작성 안내](./skills/edzip-autopilot/SKILL.md)를 따르세요.
@@ -95,8 +97,8 @@ AI에게 맡기려면 [복사해 쓰는 프롬프트](./USE-WITH-AI.md)를 사�
 - **지킴이 세 가지(Claude Code)**: 점검을 빼먹으면 알려 주기, 비밀값이 바깥으로 나가는 명령 막기, 되돌리기 어려운 명령 앞에 안전장치.
 
 ~~~bash
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz harness
-npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.8.4.tar.gz harness add --items recommended
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz harness
+npx -y https://github.com/shinnanchanguk/dorms-check/archive/refs/tags/v0.9.0.tar.gz harness add --items recommended
 ~~~
 
 두 번째 명령은 계획만 보여 줘요. 끝에 `--confirm-apply` 를 붙여야 들어가요. 이 프로젝트 안(`.claude/` · `AGENTS.md` 의 표식 구역)에만 들어가고 컴퓨터 전체 설정은 바뀌지 않아요. 직접 고친 파일은 덮거나 지우지 않고, `harness remove` 로 언제든 뺄 수 있어요. Claude Code 가 아닌 도구는 `AGENTS.md` 구역을 읽고 같은 약속을 따라요(지킴이는 Claude Code 에서만 저절로 돌아요). 하네스는 만든 뒤의 점검을 대신하지 않아요.
