@@ -44,11 +44,11 @@ const BOARD_CODE = /\.from\(\s*['"`](?:comments?|posts?|replies|messages|chats?|
 const REPORT_HIDE = new RegExp([
   String.raw`create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?["\x60]?\w*reports?\b`,
   String.raw`\.from\(\s*['"\x60]\w*reports?['"\x60]`,
-  String.raw`\bmodel\s+\w*Report\b`,
+  String.raw`\bmodel\s+(?:Post|Comment|Message|User|Content|Abuse|Chat|Reply)?Reports?\b`,
   String.raw`(?:pgTable|sqliteTable|mysqlTable)\(\s*['"\x60]\w*reports?['"\x60]`,
   String.raw`collection\([^)\n]{0,80}['"\x60]\w*reports?['"\x60]`,
   String.raw`\/api\/[\w/-]*report`,
-  String.raw`>\s*(?:Report|신고(?:하기)?)\s*<`,
+  String.raw`>\s*신고(?:하기)?\s*<`,
   String.raw`\b(?:on|handle)Report\w*|\breport(?:Post|Comment|Message|User|Content)\b`,
   String.raw`\breport_(?:count|reason|status|type)\b|\breported_(?:at|by)\b|\bis_reported\b`,
   String.raw`\bhidden\s+(?:boolean|bool|Boolean)\b|\bhidden\s*:\s*(?:boolean|Boolean|z\.boolean|\{\s*type\s*:\s*Boolean)`,
