@@ -695,7 +695,7 @@ async function runEdzipCmd() {
     const file = writeEdzipPlan(root, plan);
     log.ok(`에듀집 제출·통과 준비 계획: ${path.relative(root, file)}`);
     log.plain(`  계획 SHA-256: ${plan.sha256}`);
-    log.title('개인정보를 받지 않는 5가지 확인');
+    log.title(`개인정보를 받지 않는 ${plan.questions.length}가지 확인`);
     for (const q of plan.questions) log.plain(`  - ${q.id}: ${q.ask} (${q.values.join('|')})`);
     log.plain(color.dim('  답은 JSON 파일에 저장하세요. 이름·학교·연락처·서명은 넣지 마세요.'));
     log.plain(color.dim('  계획을 확인한 뒤 --apply --plan-sha256 <값> --confirm-apply --answers <JSON>로 생성합니다.'));

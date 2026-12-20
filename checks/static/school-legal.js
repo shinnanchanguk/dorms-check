@@ -41,15 +41,20 @@ const STUDENT_NAME = /student_?name|studentName|학생\s*(?:이름|명|성명)|l
 const ASSESS = /채점|grading|\bgrade[_A-Z]?(?:essay|answer|submission)|rubric|루브릭|점수\s*(?:를|매기|산출|부여)|성취\s*수준|평가\s*(?:결과|등급|점수)|auto_?score|scoreAnswer/i;
 const BOARD_SQL = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?["`]?(?:comments?|posts?|replies|messages|chats?|chat_messages|guestbook|board_\w+|threads?)["`]?\s*\(/i;
 const BOARD_CODE = /\.from\(\s*['"`](?:comments?|posts?|replies|messages|chats?|chat_messages|guestbook|threads?)['"`]\s*\)|collection\(\s*\w+\s*,\s*['"`](?:comments?|posts?|messages|chats?)['"`]/;
-const REPORT_HIDE = /\breport(?:s|ed|_count|_reason)?\b|신고|is_hidden|hidden_at|\bhidden\b|숨김|moderat|is_blocked|blocked_users/i;
+const REPORT_HIDE = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?[\"`]?\w*reports?\b|\.from\(\s*['\"`]\w*reports?['\"`]|\breport_(?:count|reason|status|type)\b|\breported_(?:at|by)\b|\bis_reported\b|신고|\bis_hidden\b|\bhidden_at\b|\bhidden_by\b|숨김|moderat|\bis_blocked\b|\bblocked_users\b/i;
 const ANALYTICS = /googletagmanager\.com|\bgtag\(|@vercel\/analytics|clarity\.ms|\bamplitude\b|\bmixpanel\b|posthog|react-ga4?|plausible\.io|@next\/third-parties\/google/;
 const POLICY_NAME = /privacy|개인정보/i;
 const POLICY_TEXT = /개인정보\s*처리\s*방침|privacy\s*policy/i;
 const POLICY_AUTO = /쿠키|cookie|자동\s*수집|분석\s*도구|Google\s*Analytics|접속\s*기록|행태\s*정보/i;
 const LICENSE_FILE = /(?:^|[\\/])(?:OFL|LICEN[CS]E|COPYING|CREDITS?|ATTRIBUTIONS?|NOTICE|THIRD[-_]PARTY[\w-]*|출처|라이선스|저작권)[\w.-]*$/i;
-const OPEN_FONT = /pretendard|noto|nanum|spoqa|suit|ibm[-_ ]?plex|inter|roboto|gowun|gothic[-_ ]?a1|do[-_ ]?hyeon|jua|black[-_ ]?han[-_ ]?sans|gmarket|paperlogy|wanted[-_ ]?sans|galmuri|neodgm|dunggeunmo|maruburi|kopub|hahmlet|orbit|sunflower|yeon[-_ ]?sung|poor[-_ ]?story|hi[-_ ]?melody|cute[-_ ]?font|east[-_ ]?sea|stylish|gaegu|single[-_ ]?day|song[-_ ]?myung|nanum/i;
-const IMG_NO_ALT = /<img\b(?![^>]*\balt\s*=)[^>]*>/gi;
-const HTML_NO_LANG = /<html(?![^>]*\blang\s*=)[^>]*>/i;
+const OPEN_FONT = /^(?:pretendard|noto|nanum|spoqa|suit|ibm[-_ ]?plex|inter|roboto|gowun|gothic[-_ ]?a1|do[-_ ]?hyeon|jua|black[-_ ]?han[-_ ]?sans|gmarket|paperlogy|wanted[-_ ]?sans|galmuri|neodgm|dunggeunmo|maruburi|kopub|hahmlet|orbit|sunflower|yeon[-_ ]?sung|poor[-_ ]?story|hi[-_ ]?melody|cute[-_ ]?font|east[-_ ]?sea|stylish|gaegu|single[-_ ]?day|song[-_ ]?myung)(?=[-_. 0-9]|sans|serif|mono|kr|gothic|square|myeongjo|pen|code|var|$)/i;
+// 태그 하나만 본다: 다음 < 나 > 에서 멈추고 길이도 묶어, 닫히지 않은 태그가 반복된 파일에서도 선형으로 끝난다.
+// 속성 값 안의 > (예: onError={() => ...}, alt="a > b")는 따옴표 · 중괄호 한 겹 안에서 건너뛴다.
+const TAG_BODY = String.raw`(?:[^<>"'{}]|"[^"<]{0,400}"|'[^'<]{0,400}'|\{[^{}<]{0,400}\}){0,120}`;
+const IMG_TAG = new RegExp(String.raw`<img\b` + TAG_BODY + '>', 'gi');
+const HTML_TAG = new RegExp(String.raw`<html\b` + TAG_BODY + '>', 'i');
+const HAS_ALT = /\balt\s*=/i;
+const HAS_LANG = /\blang\s*=/i;
 const ANSWER_KEY = /["'`]?\b(?:answer|correctAnswer|correct_answer|answerKey|answer_key|solution)\b["'`]?\s*:\s*["'`\d[]|["'`]?정답["'`]?\s*:/;
 const ANSWER_KEY_ALL = new RegExp(ANSWER_KEY.source, 'g');
 const CLIENT_PATH = /(?:^|[\\/])(?:src|app|pages|components|public|static|client|lib)[\\/]/;
@@ -72,12 +77,19 @@ function extOf(rel) {
 }
 
 function hit(list, rel, line, kind) { if (list.length < 60) list.push({ file: rel, line, kind }); }
+// 파일 이름 자체가 근거인 항목(도면 · 대외비 문서)은 이름에 학생·사안 정보가 섞일 수 있어 증빙에 이름을 남기지 않는다.
+// 폴더와 확장자만 남기고, 찾는 일은 고치는 프롬프트가 맡는다.
+function nameHidden(rel) {
+  const dir = path.dirname(rel);
+  const ext = path.extname(rel).toLowerCase() || '(확장자 없음)';
+  return `${dir === '.' ? '' : dir + '/'}(파일 이름 생략)${ext}`;
+}
 
 // 저장소를 한 번만 훑어 모든 신호를 모은다.
 export function collectLegalSignals(root) {
   const files = walk(root, { maxFiles: 20000 });
   const s = {
-    facility: [], network: [], confidential: [], neisUse: [], neisLiteral: [], neisPublic: [],
+    facility: [], network: [], confidential: [], neisUse: [], neisClient: [], neisLiteral: [], neisPublic: [],
     violence: [], record: [], sensitive: [], geo: [], aiFiles: [], aiNotice: [], aiStudent: [], aiAssess: [],
     board: [], reportHide: [], analytics: [], policyFiles: [], policyAuto: [], fonts: [], media: [], licenseFiles: [],
     uiFiles: 0, imgNoAlt: [], htmlNoLang: [], answerKeys: [], seedFiles: 0, seedHits: [],
@@ -92,9 +104,9 @@ export function collectLegalSignals(root) {
     const isSeed = SEED_PATH.test(rel);
 
     // 파일 이름만으로 보는 것
-    if (CAD_EXT.has(ext)) hit(s.facility, rel, 0, '도면 파일');
-    else if (DOC_EXT.has(ext) && FACILITY_NAME.test(base)) hit(s.facility, rel, 0, '도면 이름의 파일');
-    if ((DOC_EXT.has(ext) || DATA_EXT.has(ext)) && CONFIDENTIAL_NAME.test(base)) hit(s.confidential, rel, 0, '대외비·비공개 이름의 파일');
+    if (CAD_EXT.has(ext)) hit(s.facility, nameHidden(rel), 0, '도면 파일');
+    else if (DOC_EXT.has(ext) && FACILITY_NAME.test(base)) hit(s.facility, nameHidden(rel), 0, '도면 이름의 파일');
+    if ((DOC_EXT.has(ext) || DATA_EXT.has(ext)) && CONFIDENTIAL_NAME.test(base)) hit(s.confidential, nameHidden(rel), 0, '대외비·비공개 이름의 파일');
     if (FONT_EXT.has(ext)) hit(s.fonts, rel, 0, path.basename(rel));
     if (MEDIA_EXT.has(ext)) hit(s.media, rel, 0, path.basename(rel));
     if (LICENSE_FILE.test(rel)) s.licenseFiles.push(rel);
@@ -128,6 +140,7 @@ export function collectLegalSignals(root) {
         if (WIFI_SECRET.test(line)) hit(s.network, rel, n, '와이파이 비밀번호');
         if (CONFIDENTIAL_TEXT.test(line) && (isData || isSql)) hit(s.confidential, rel, n, '대외비 표시');
         if (NEIS_USE.test(line)) hit(s.neisUse, rel, n, '나이스 Open API');
+        if (isCode && NEIS_USE.test(line) && CLIENT_PATH.test(rel) && !SERVER_PATH.test(rel)) hit(s.neisClient, rel, n, '화면 코드에서 나이스를 바로 부름');
         if (NEIS_LITERAL.test(line)) hit(s.neisLiteral, rel, n, '나이스 열쇠 값이 코드에');
         if (NEIS_PUBLIC.test(line)) hit(s.neisPublic, rel, n, '나이스 열쇠가 화면용 환경 변수에');
         if ((isSql || isCode) && SCHOOL_VIOLENCE.test(line)) hit(s.violence, rel, n, '학교폭력');
@@ -149,9 +162,10 @@ export function collectLegalSignals(root) {
       if (isSeed && (PHONE.test(line) || SCHOOL_NAME.test(line))) hit(s.seedHits, rel, n, PHONE.test(line) ? '휴대전화 번호' : '학교 이름');
     }
     if (isCode && UI_EXT.has(ext) && !isTest) {
-      const noAlt = text.match(IMG_NO_ALT);
-      if (noAlt) hit(s.imgNoAlt, rel, 0, `대체 글 없는 그림 ${noAlt.length}개`);
-      if (HTML_NO_LANG.test(text)) hit(s.htmlNoLang, rel, 0, '언어 표시 없는 html');
+      const noAlt = (text.match(IMG_TAG) || []).filter(tag => !HAS_ALT.test(tag)).length;
+      if (noAlt) hit(s.imgNoAlt, rel, 0, `대체 글 없는 그림 ${noAlt}개`);
+      const htmlTag = text.match(HTML_TAG);
+      if (htmlTag && !HAS_LANG.test(htmlTag[0])) hit(s.htmlNoLang, rel, 0, '언어 표시 없는 html');
     }
   }
   return s;
@@ -178,6 +192,7 @@ export function checkSchoolLegal(root) {
 
   if (!s.neisUse.length && !s.neisLiteral.length && !s.neisPublic.length) out.push(item('school.neis-key', 'na', '나이스 Open API 를 쓰는 코드를 찾지 못해 생략'));
   else if (s.neisLiteral.length || s.neisPublic.length) out.push(item('school.neis-key', 'info', `나이스 Open API 열쇠가 코드나 화면용 환경 변수에 ${where([...s.neisLiteral, ...s.neisPublic])}. 열쇠는 서버 환경 변수에만 두기`, [...s.neisLiteral, ...s.neisPublic]));
+  else if (s.neisClient.length) out.push(item('school.neis-key', 'info', `화면 코드에서 나이스 Open API 를 바로 부르는 곳 ${where(s.neisClient)}. 열쇠가 브라우저로 내려가지 않게 서버 함수에서 부르기`, s.neisClient));
   else out.push(item('school.neis-key', 'pass', '나이스 Open API 열쇠 값이 코드에 보이지 않음(서버에서만 쓰는지는 직접 확인)', s.neisUse));
 
   out.push(s.violence.length

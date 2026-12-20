@@ -86,6 +86,30 @@ ok('화면 코드에 정답이 여럿이면 info', st({ 'src/data/quiz.ts': 'exp
 ok('서버 쪽 정답은 세지 않음', st({ 'app/api/quiz/route.ts': 'const q = [{ answer: "1" }, { answer: "2" }, { answer: "3" }];' }, 'exam.answer-in-browser') === 'na');
 ok('시험 폴더 안 파일은 세지 않음', st({ 'tests/a.test.ts': 'const printer = "192.168.0.2"' }, 'school.internal-network') === 'pass');
 
+console.log('\n[법령 흔적] 보안 봇 지적 반영');
+{
+  const t0 = Date.now();
+  st({ 'src/Bad.tsx': '<img '.repeat(200000) }, 'a11y.basic');
+  ok('닫히지 않은 img 가 20만 번 반복돼도 2초 안에 끝남', Date.now() - t0 < 2000);
+  const items = checkSchoolLegal(project({ 'docs/학폭_사안_홍길동_평면도.png': 'x', 'docs/대외비_홍길동.pdf': 'x' }));
+  const ev = JSON.stringify(items.filter(i => ['school.facility-plan', 'school.confidential-doc'].includes(i.id)).map(i => i.evidence));
+  ok('파일 이름이 근거인 항목은 증빙에 파일 이름을 남기지 않음', !/홍길동/.test(ev) && /파일 이름 생략/.test(ev));
+  ok('화면 코드에서 나이스를 바로 부르면 info', st({ 'src/meal.ts': 'const k = cfg.key; fetch(`https://open.neis.go.kr/hub/x?KEY=${k}`)' }, 'school.neis-key') === 'info');
+  ok('html lang 이 있으면 문서 언어는 문제없음', st({ 'public/index.html': '<html lang="ko"><body><img src="a.png" alt="a"></body></html>' }, 'a11y.basic') === 'pass');
+}
+
+console.log('\n[법령 흔적] 검증 봇 지적 반영');
+ok('속성 안의 => 뒤 alt 도 읽음', st({ 'src/A.tsx': 'export const A = () => <img onError={() => hide()} alt="로고" src="/a.png" />;' }, 'a11y.basic') === 'pass');
+ok('CSS overflow hidden 은 숨김 기능으로 보지 않음', st({ 'supabase/migrations/1.sql': 'create table comments (id int);', 'src/C.tsx': "const s = { overflow: 'hidden' }; <input type=\"hidden\" />" }, 'community.report-hide') === 'info');
+ok('글꼴 이름 앞부분만 맞으면 무료 글꼴로 보지 않음', st({ 'public/fonts/InterstateCommercial.woff2': 'x' }, 'rights.fonts-media') === 'info');
+ok('Inter-Bold 는 무료 글꼴 이름', st({ 'public/fonts/Inter-Bold.woff2': 'x' }, 'rights.fonts-media') === 'pass');
+ok('NotoSansKR 는 무료 글꼴 이름', st({ 'public/fonts/NotoSansKR-Regular.woff2': 'x' }, 'rights.fonts-media') === 'pass');
+{
+  const t0 = Date.now();
+  st({ 'src/Bad.tsx': '<img alt="'.repeat(50000) + '<html {'.repeat(50000) }, 'a11y.basic');
+  ok('따옴표·중괄호가 닫히지 않고 반복돼도 2초 안에 끝남', Date.now() - t0 < 2000);
+}
+
 console.log('\n[법령 흔적] 전체 정적 검사와 마크');
 {
   const root = project({ 'public/1층_평면도.png': 'x', 'src/printer.ts': 'const P = "192.168.0.31";', 'supabase/migrations/1.sql': 'create table comments (id int);' });
