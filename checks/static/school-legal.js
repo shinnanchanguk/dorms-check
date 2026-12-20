@@ -41,18 +41,55 @@ const STUDENT_NAME = /student_?name|studentName|학생\s*(?:이름|명|성명)|l
 const ASSESS = /채점|grading|\bgrade[_A-Z]?(?:essay|answer|submission)|rubric|루브릭|점수\s*(?:를|매기|산출|부여)|성취\s*수준|평가\s*(?:결과|등급|점수)|auto_?score|scoreAnswer/i;
 const BOARD_SQL = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?["`]?(?:comments?|posts?|replies|messages|chats?|chat_messages|guestbook|board_\w+|threads?)["`]?\s*\(/i;
 const BOARD_CODE = /\.from\(\s*['"`](?:comments?|posts?|replies|messages|chats?|chat_messages|guestbook|threads?)['"`]\s*\)|collection\(\s*\w+\s*,\s*['"`](?:comments?|posts?|messages|chats?)['"`]/;
-const REPORT_HIDE = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?[\"`]?\w*reports?\b|\.from\(\s*['\"`]\w*reports?['\"`]|\breport_(?:count|reason|status|type)\b|\breported_(?:at|by)\b|\bis_reported\b|신고|\bis_hidden\b|\bhidden_at\b|\bhidden_by\b|숨김|moderat|\bis_blocked\b|\bblocked_users\b/i;
+const REPORT_HIDE = new RegExp([
+  String.raw`create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?["\x60]?\w*reports?\b`,
+  String.raw`\.from\(\s*['"\x60]\w*reports?['"\x60]`,
+  String.raw`\bmodel\s+\w*Report\b`,
+  String.raw`(?:pgTable|sqliteTable|mysqlTable)\(\s*['"\x60]\w*reports?['"\x60]`,
+  String.raw`collection\([^)\n]{0,80}['"\x60]\w*reports?['"\x60]`,
+  String.raw`\/api\/[\w/-]*report`,
+  String.raw`>\s*(?:Report|신고(?:하기)?)\s*<`,
+  String.raw`\b(?:on|handle)Report\w*|\breport(?:Post|Comment|Message|User|Content)\b`,
+  String.raw`\breport_(?:count|reason|status|type)\b|\breported_(?:at|by)\b|\bis_reported\b`,
+  String.raw`\bhidden\s+(?:boolean|bool|Boolean)\b|\bhidden\s*:\s*(?:boolean|Boolean|z\.boolean|\{\s*type\s*:\s*Boolean)`,
+  String.raw`\bis_hidden\b|\bhidden_(?:at|by)\b|\bisHidden\b|\bhiddenAt\b`,
+  String.raw`신고|숨김|moderat|\bis_blocked\b|\bblocked_users\b`,
+].join('|'), 'i');
 const ANALYTICS = /googletagmanager\.com|\bgtag\(|@vercel\/analytics|clarity\.ms|\bamplitude\b|\bmixpanel\b|posthog|react-ga4?|plausible\.io|@next\/third-parties\/google/;
 const POLICY_NAME = /privacy|개인정보/i;
 const POLICY_TEXT = /개인정보\s*처리\s*방침|privacy\s*policy/i;
 const POLICY_AUTO = /쿠키|cookie|자동\s*수집|분석\s*도구|Google\s*Analytics|접속\s*기록|행태\s*정보/i;
 const LICENSE_FILE = /(?:^|[\\/])(?:OFL|LICEN[CS]E|COPYING|CREDITS?|ATTRIBUTIONS?|NOTICE|THIRD[-_]PARTY[\w-]*|출처|라이선스|저작권)[\w.-]*$/i;
-const OPEN_FONT = /^(?:pretendard|noto|nanum|spoqa|suit|ibm[-_ ]?plex|inter|roboto|gowun|gothic[-_ ]?a1|do[-_ ]?hyeon|jua|black[-_ ]?han[-_ ]?sans|gmarket|paperlogy|wanted[-_ ]?sans|galmuri|neodgm|dunggeunmo|maruburi|kopub|hahmlet|orbit|sunflower|yeon[-_ ]?sung|poor[-_ ]?story|hi[-_ ]?melody|cute[-_ ]?font|east[-_ ]?sea|stylish|gaegu|single[-_ ]?day|song[-_ ]?myung)(?=[-_. 0-9]|sans|serif|mono|kr|gothic|square|myeongjo|pen|code|var|$)/i;
+const OPEN_FONT = /^(?:pretendard|noto|nanum|spoqa|suit|ibm[-_ ]?plex|inter|roboto|gowun|gothic[-_ ]?a1|do[-_ ]?hyeon|jua|black[-_ ]?han[-_ ]?sans|gmarket|paperlogy|wanted[-_ ]?sans|galmuri|neodgm|dunggeunmo|maruburi|kopub|hahmlet|orbit|sunflower|yeon[-_ ]?sung|poor[-_ ]?story|hi[-_ ]?melody|cute[-_ ]?font|east[-_ ]?sea|stylish|gaegu|single[-_ ]?day|song[-_ ]?myung|neo[-_ ]?dunggeunmo)(?=[-_. 0-9]|$|sans|serif|mono|kr|gothic|square|myeongjo|pen|code|var|tight|display|world|batang|dokdo|barun|slab|color|emoji|han|bold|light|regular|medium|black|thin|flex|round|condensed)/i;
 // 태그 하나만 본다: 다음 < 나 > 에서 멈추고 길이도 묶어, 닫히지 않은 태그가 반복된 파일에서도 선형으로 끝난다.
-// 속성 값 안의 > (예: onError={() => ...}, alt="a > b")는 따옴표 · 중괄호 한 겹 안에서 건너뛴다.
-const TAG_BODY = String.raw`(?:[^<>"'{}]|"[^"<]{0,400}"|'[^'<]{0,400}'|\{[^{}<]{0,400}\}){0,120}`;
-const IMG_TAG = new RegExp(String.raw`<img\b` + TAG_BODY + '>', 'gi');
-const HTML_TAG = new RegExp(String.raw`<html\b` + TAG_BODY + '>', 'i');
+// 태그 끝 찾기는 정규식 대신 한 번 훑는 스캐너로 한다: 따옴표 · 중괄호(여러 겹) 안의 > 는 건너뛰고,
+// 바깥에서 < 를 만나면 그 태그는 버리고 그 자리부터 다시 찾는다. 글자마다 한 번만 보므로 파일 크기에 비례해 끝난다.
+function findTags(text, name, limit = 1000) {
+  const out = [];
+  const lower = text.toLowerCase();
+  const open = '<' + name;
+  let from = 0;
+  while (out.length < limit) {
+    const at = lower.indexOf(open, from);
+    if (at < 0) break;
+    const after = lower.charCodeAt(at + open.length);
+    if (!(after === 32 || after === 9 || after === 10 || after === 13 || after === 47 || after === 62)) { from = at + open.length; continue; }
+    let i = at + open.length, quote = 0, depth = 0, end = -1;
+    for (; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (quote) { if (c === quote) quote = 0; continue; }
+      if (c === 34 || c === 39 || c === 96) { quote = c; continue; }
+      if (c === 123) { depth++; continue; }
+      if (c === 125) { if (depth) depth--; continue; }
+      if (depth) continue;
+      if (c === 62) { end = i; break; }
+      if (c === 60) break;
+    }
+    if (end >= 0) { out.push(text.slice(at, end + 1)); from = end + 1; }
+    else from = Math.max(i, at + open.length);
+  }
+  return out;
+}
 const HAS_ALT = /\balt\s*=/i;
 const HAS_LANG = /\blang\s*=/i;
 const ANSWER_KEY = /["'`]?\b(?:answer|correctAnswer|correct_answer|answerKey|answer_key|solution)\b["'`]?\s*:\s*["'`\d[]|["'`]?정답["'`]?\s*:/;
@@ -80,9 +117,11 @@ function hit(list, rel, line, kind) { if (list.length < 60) list.push({ file: re
 // 파일 이름 자체가 근거인 항목(도면 · 대외비 문서)은 이름에 학생·사안 정보가 섞일 수 있어 증빙에 이름을 남기지 않는다.
 // 폴더와 확장자만 남기고, 찾는 일은 고치는 프롬프트가 맡는다.
 function nameHidden(rel) {
-  const dir = path.dirname(rel);
+  // 폴더 이름에도 사안 정보가 섞일 수 있어 맨 위 폴더 하나만 남긴다.
+  const parts = rel.split(/[\\/]/);
+  const top = parts.length > 1 ? `${parts[0]}/${parts.length > 2 ? '…/' : ''}` : '';
   const ext = path.extname(rel).toLowerCase() || '(확장자 없음)';
-  return `${dir === '.' ? '' : dir + '/'}(파일 이름 생략)${ext}`;
+  return `${top}(파일 이름 생략)${ext}`;
 }
 
 // 저장소를 한 번만 훑어 모든 신호를 모은다.
@@ -162,10 +201,10 @@ export function collectLegalSignals(root) {
       if (isSeed && (PHONE.test(line) || SCHOOL_NAME.test(line))) hit(s.seedHits, rel, n, PHONE.test(line) ? '휴대전화 번호' : '학교 이름');
     }
     if (isCode && UI_EXT.has(ext) && !isTest) {
-      const noAlt = (text.match(IMG_TAG) || []).filter(tag => !HAS_ALT.test(tag)).length;
+      const noAlt = findTags(text, 'img').filter(tag => !HAS_ALT.test(tag)).length;
       if (noAlt) hit(s.imgNoAlt, rel, 0, `대체 글 없는 그림 ${noAlt}개`);
-      const htmlTag = text.match(HTML_TAG);
-      if (htmlTag && !HAS_LANG.test(htmlTag[0])) hit(s.htmlNoLang, rel, 0, '언어 표시 없는 html');
+      const htmlTag = findTags(text, 'html', 1)[0];
+      if (htmlTag && !HAS_LANG.test(htmlTag)) hit(s.htmlNoLang, rel, 0, '언어 표시 없는 html');
     }
   }
   return s;

@@ -91,7 +91,7 @@ console.log('\n[법령 흔적] 보안 봇 지적 반영');
   const t0 = Date.now();
   st({ 'src/Bad.tsx': '<img '.repeat(200000) }, 'a11y.basic');
   ok('닫히지 않은 img 가 20만 번 반복돼도 2초 안에 끝남', Date.now() - t0 < 2000);
-  const items = checkSchoolLegal(project({ 'docs/학폭_사안_홍길동_평면도.png': 'x', 'docs/대외비_홍길동.pdf': 'x' }));
+  const items = checkSchoolLegal(project({ 'docs/학폭_사안_홍길동_평면도.png': 'x', 'docs/대외비_홍길동.pdf': 'x', 'public/홍길동_사안/배치도.png': 'x' }));
   const ev = JSON.stringify(items.filter(i => ['school.facility-plan', 'school.confidential-doc'].includes(i.id)).map(i => i.evidence));
   ok('파일 이름이 근거인 항목은 증빙에 파일 이름을 남기지 않음', !/홍길동/.test(ev) && /파일 이름 생략/.test(ev));
   ok('화면 코드에서 나이스를 바로 부르면 info', st({ 'src/meal.ts': 'const k = cfg.key; fetch(`https://open.neis.go.kr/hub/x?KEY=${k}`)' }, 'school.neis-key') === 'info');
@@ -108,6 +108,28 @@ ok('NotoSansKR 는 무료 글꼴 이름', st({ 'public/fonts/NotoSansKR-Regular.
   const t0 = Date.now();
   st({ 'src/Bad.tsx': '<img alt="'.repeat(50000) + '<html {'.repeat(50000) }, 'a11y.basic');
   ok('따옴표·중괄호가 닫히지 않고 반복돼도 2초 안에 끝남', Date.now() - t0 < 2000);
+}
+
+console.log('\n[법령 흔적] 두 번째 검증 지적 반영');
+for (const tag of ['<img style={{width:1}} src="a" />', '<img className={cn("a",{b:c})} src="a" />', '<img onError={() => {}} src="a" />', `<img src="data:image/png;base64,${'A'.repeat(5000)}" />`]) {
+  ok(`alt 없는 그림을 잡음: ${tag.slice(0, 40)}`, st({ 'src/A.tsx': `export const A = () => ${tag};` }, 'a11y.basic') === 'info');
+}
+ok('겹 중괄호 안의 alt 도 읽음', st({ 'src/A.tsx': 'export const A = () => <img style={{width:1}} alt="사진" src="a" />;' }, 'a11y.basic') === 'pass');
+for (const [name, files] of [
+  ['신고 단추', { 'src/P.tsx': '<button onClick={onReport}>신고</button>' }],
+  ['/api/report', { 'src/P.tsx': 'fetch("/api/report", { method: "POST" })' }],
+  ['Prisma model Report', { 'prisma/schema.prisma': 'model PostReport {\n id Int @id\n}' }],
+  ['Drizzle reports', { 'src/db.ts': "export const r = pgTable('reports', {})" }],
+  ['Firestore reports', { 'src/f.ts': "addDoc(collection(db, 'reports'), x)" }],
+  ['hidden boolean 칸', { 'supabase/migrations/2.sql': 'alter table comments add column hidden boolean default false;' }],
+]) ok(`신고·숨김으로 인정: ${name}`, st({ 'supabase/migrations/1.sql': 'create table comments (id int);', ...files }, 'community.report-hide') === 'pass');
+for (const f of ['SpoqaHanSansNeo-Regular.woff2', 'GowunBatang-Bold.woff2', 'KoPubWorldDotum.ttf', 'NeoDunggeunmo.ttf', 'EastSeaDokdo.ttf', 'InterTight.woff2', 'NanumBarunGothic.woff2', 'RobotoSlab.ttf']) {
+  ok(`무료 글꼴 이름: ${f}`, st({ [`public/fonts/${f}`]: 'x' }, 'rights.fonts-media') === 'pass');
+}
+{
+  const t0 = Date.now();
+  st({ 'src/Bad.tsx': '<img {'.repeat(100000) + '<img "'.repeat(100000) + '<img '.repeat(100000) }, 'a11y.basic');
+  ok('닫히지 않은 중괄호·따옴표가 섞인 큰 파일도 2초 안에 끝남', Date.now() - t0 < 2000);
 }
 
 console.log('\n[법령 흔적] 전체 정적 검사와 마크');
